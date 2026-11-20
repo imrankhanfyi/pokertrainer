@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-11-20 — Play mode (branch `play-mode`; spec in `docs/play-spec.md`)
+- **Play tab: live 6-handed cash hands against five bots.**
+  - The bots play like the user's local app: they raise 3–4bb, very occasionally 10bb with a monster, and get tougher as the stakes rise.
+  - The stakes ladder runs from the Cookie Jar to the Million-Dollar Table (play money). Win 2,000 cookies to trade 1,000 of them for a $200 stake.
+- **"Inside the expert's head" coach panel** under the betting buttons:
+  - Before you act it shows the facts only.
+  - After you act it shows a verdict (good / fine / mistake), a separate verdict on bet size, and the reasoning, using the drill visuals (slice of the pot, out cards, need-vs-have bars, play-it-N-times tiles).
+  - It covers preflop hand choice and raise size, calling a bet (outs vs odds, with free cards and later bets for draws), and bet or check after the flop.
+  - It never looks at the bots' cards: ranges are rebuilt by replaying the bots' own policy.
+- **Play blind** setting: the coach stays silent during the hand and reviews every decision at the end.
+- **Leak tallies** in Progress and the Play lobby.
+- New engine in `src/engine/play/`: `table.ts` (no-limit rules, side pots), `bots.ts`, `range.ts`, `handread.ts`, `coach.ts`, `stakes.ts`. Tests are in `tests/play-table.test.ts` and `tests/play-coach.test.ts`.
+
 ## 2026-11-16 — v2.2
 - **Pot odds now show why the price is what it is.** In the drill and in Lesson 4, the working shows your call as a slice of the final pot (with a 0–100% ruler), then a "play it N times" check with win/lose tiles (only when the ratio is close to a whole number), then the bet-size shortcut (half pot → 25%, pot → 33%). The AI coach is told to explain it the same way. New `slice` and `tiles` working visuals and a lesson `visual` block.
 

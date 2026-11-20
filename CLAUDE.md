@@ -23,12 +23,15 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
 | Settings, with the provider choice | `src/screens/Settings.tsx` |
 | Grading (`gradeAnswer`), typed answers, working steps, order oval: shared types | `src/engine/scenarios/types.ts` |
 | v2 UI pieces: working steps, order oval, chart after a miss | `src/ui/Working.tsx`, `src/ui/OrderOval.tsx`, `src/ui/ChartAfterMiss.tsx` |
+| Play mode: table rules, bots, ranges, coach, stakes ladder (design + decisions: `docs/play-spec.md`) | `src/engine/play/*.ts` |
+| Play mode screen and game loop | `src/screens/Play.tsx`, `src/ui/PlayTable.tsx` |
 | Layout check | `scripts/layout-check.mjs` |
 
 ## Rules that aren't obvious from the code
 - **API keys:** never hard-code them, put them in env vars or the build, commit them, or include them in backups. Keys stay in localStorage, masked in the UI, with a Remove button. Each key goes only to its own provider.
   - Gemini errors are readable from the browser.
   - The OpenAI-only `diagnose()` fallback must never receive a Gemini key.
+- **Play mode coach:** the coach must never read a bot's hole cards. Ranges come only from `range.ts`, which replays the bots' policy. If you change bot behaviour in `bots.ts`, the coach's ranges change with it. Keep every bot decision a probability distribution, not a hidden rule.
 - **New settings fields:** any new field in `Settings` must also be added to `normalise()` in `storage.ts`. Otherwise it silently resets on every load. `tests/gemini.test.ts` has a round-trip test.
 - **iPhone storage:** the home-screen app and Safari tabs keep separate localStorage. That's the likely cause of "my progress disappeared" reports, not a save bug; on 2026-11-02 WebKit showed save → reload working. Progress and Settings show a `StorageNote` when the app isn't running from the home screen.
 - **Verification:**

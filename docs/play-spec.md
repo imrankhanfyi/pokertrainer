@@ -1,0 +1,48 @@
+# Play mode – live hands with a coach (spec and decision record)
+
+Status: built on branch `play-mode` (2026-11-20). Not merged or deployed. Waiting for the user's review.
+
+## Why
+After the basics, the user found a local poker app more engaging than drills, but "the only learning is if I win or lose the hand". Play mode deals real hands against bots, and a coach explains each decision the way a seasoned player would think about it. It judges the **decision, not the result**.
+
+## Decisions (from the 2026-11-20 conversation; the user is the source)
+| Question | Decision |
+|---|---|
+| New app or extension | An extension: a new **Play** tab in Hold'em Coach. It reuses the evaluator, odds, charts and the working visuals. |
+| Game | 6-handed cash game, 100bb buy-in. A stakes ladder runs from **cookies** to a **$1,000,000 buy-in** (play money). |
+| Where the coach lives | A panel **below the betting area** (scroll down): "Inside the expert's head". |
+| When it speaks | Before you act: **facts only** (your hand, the price, your chances). After you act: the verdict and the reasoning. A **"Play blind"** toggle hides everything until the hand ends, then reviews every decision. |
+| Opponents | Like the players in the user's local app: logical, raise 3–4bb preflop, very occasionally 10bb with a monster, rarely all-in, **tougher as the stakes rise**. |
+| Coach without an AI key | Built-in explanations from the engine's own numbers. No AI is needed. |
+| What matters most to the user | (1) Raise **size**: right amount, too much, too little? (2) **Calling with outs**: should I have folded, outs vs odds? |
+| How to explain | Visually, like the pot-odds drill: your call as a slice of the final pot, the out cards, need-vs-have bars and "play it N times" tiles. No abstract "4-to-1". |
+
+## How the coach works (`src/engine/play/`)
+- **Bots** (`bots.ts`): every decision is a probability policy (fold / check-call / bet-raise). Preflop uses the Home 6 charts. A raise bigger than standard shrinks the continuing range by `continueFactor` (3.5bb → 100%, 6bb → 50%, 10bb → 26%). After the flop, hands are read as strong / medium / draw / weak (`handread.ts`), and calls get rarer as the bet grows. `skillFor(level)` makes the low stakes looser and more call-happy, and the high stakes tighter and more aggressive.
+- **Ranges** (`range.ts`): the coach never looks at a bot's cards. It replays the hand and weights every starting hand by how likely the bot's own policy was to take each observed action.
+- **Coach** (`coach.ts`), three kinds of decision:
+  - **Preflop:** hand choice comes from the charts (close calls come from chart neighbours). Facing a re-raise, a stated rule applies: AA/KK re-raise; QQ/AK continue; JJ/TT/AQs call a normal re-raise. Size is graded against the standards in `SIZING`. The "why" comes from the bots' response at that size: how often everyone folds, what price the big blind gets, and how your hand fares against the hands that continue.
+  - **Facing a bet:** your equity against the bettor's range, **one card at a time**. Cards that leave you with nothing count as losses, because you can't call the next bet with nothing. That is compared with the price. For draws there are two extra lines: **free cards** (on the flop, how often they check the turn) and **later bets** (a stated rule: you bet ⅔ pot when you hit, and they call per their own policy).
+  - **Checked to you:** a rough one-street value for check and for ⅓ / ½ / ⅔ / pot bets, labelled as rough. Missing a bluff is never a "mistake"; missing value with a strong hand can be.
+- Verdicts are **good / ok (fine) / mistake**. A raise or bet size gets its own verdict. Mistakes are tallied per "leak" (hand choice, preflop size, calling with draws, calling with made hands, bet or check, bet size).
+
+## Probe (before building)
+A throwaway probe graded about 12 draw-call spots and 10 preflop sizing spots. The user had set the decision rule: build if about 80% of the verdicts look right; otherwise narrow the coach to preflop and calling decisions.
+- **The user didn't judge the probe.** They went out and asked for an autonomous build, so the verdicts were reviewed by Claude only.
+- That review found two systematic flaws, both fixed in the real coach:
+  - Flop calls ignored free turn cards.
+  - "Win sometimes" outs counted plain ace-high.
+- **Open item:** the user should still apply the 80% rule by playing and reading the coach.
+
+## Known simplifications (say so if a verdict looks off)
+- Multiway pots: the coach measures you against the bettor only, and says so.
+- Bet-or-check values look at one street only.
+- Re-raise (3-bet+) ranges come from fixed rules rather than charts.
+- Bots don't adapt to the hero's tendencies.
+- A hand in progress isn't saved. Reloading restores the pre-hand stack.
+
+## Possible next steps
+- "Explain more" (AI) on a coach card, passing the analysis facts.
+- Per-bot personalities at a table (one loose, one tight) with visible labels.
+- Hand history list and replays.
+- Coach the multiway case properly.

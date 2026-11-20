@@ -13,6 +13,14 @@ It's a static site with no backend and no accounts. It works offline, except for
 
 Also built: practice mode with "Mix it up", stats, settings, and the optional "Explain more".
 
+**Play mode** (the Play tab) deals live 6-handed cash hands against five bots:
+- **Stakes:** you start at the Cookie Jar and climb a ladder of stakes to the Million-Dollar Table. It's all play money.
+- **The coach:** under the betting buttons, "Inside the expert's head" shows the facts an expert weighs before acting: your hand, the price and your chances. After you act it shows the verdict and the reasoning, with the same pictures as the pot-odds drill.
+- **Play blind:** this setting hides the coach until the hand is over, then reviews every decision.
+- **Leaks:** the coach tallies your mistakes by type, such as raise size or calling with draws, on Progress.
+
+How the coach decides is described in `docs/play-spec.md`.
+
 ---
 
 ## 1. Run it on your Mac
@@ -112,6 +120,7 @@ Notes (from Google's pricing and models pages, checked 2026-11-02):
 ## 5. Your data
 
 - **Settings → Export backup** downloads a `.json` file with your progress and settings. It does not include API keys. **Import backup** restores one.
+- Play mode's bankroll, table stack and leak tallies are part of the same progress and backup. A hand in progress isn't saved: if the app reloads mid-hand, you get your stack from the start of that hand back.
 - **Reset progress** wipes stats and lesson progress. Your keys stay until you remove them.
 - On iPhone, the home-screen app and a Safari tab keep **separate** progress. When the app is open in a browser tab, Progress and Settings show a reminder. To move progress between them, export a backup in one and import it in the other. Deleting the home-screen icon can delete its progress too, so export a backup first.
 

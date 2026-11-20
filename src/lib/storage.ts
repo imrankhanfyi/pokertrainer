@@ -1,6 +1,8 @@
 import type { Format } from '../data/positions';
 import type { Grade, SkillId } from '../engine/scenarios/types';
 import type { Provider } from './openai';
+import type { Leak, Verdict } from '../engine/play/coach';
+import { LEVELS, START_COOKIES } from '../engine/play/stakes';
 
 export const STATE_KEY = 'holdem-coach:state:v1';
 /** The API key lives under its own key and is never part of the state object or backups. */
@@ -23,20 +25,40 @@ export interface Settings {
   model: string;
   provider: Provider;
   geminiModel: string;
+  /** Play mode: hide the coach's read until after you act; review the whole hand at the end. */
+  playBlind: boolean;
 }
+
+export type LeakStats = { good: number; ok: number; mistake: number; recent: number[] };
+
+/** Play mode: bankroll, the table you're sitting at, and the coach's tally of your decisions. */
+export interface PlayState {
+  cookies: number;
+  dollars: number;
+  /** Seated: level, chips in front of you (saved after every hand), dealer button, hand counter. */
+  table: { level: number; stack: number; button: number; handNo: number } | null;
+  /** Highest level you've sat at. */
+  bestLevel: number;
+  handsPlayed: number;
+  leaks: Partial<Record<Leak, LeakStats>>;
+}
+
+export const defaultPlay = (): PlayState => ({ cookies: START_COOKIES, dollars: 0, table: null, bestLevel: 0, handsPlayed: 0, leaks: {} });
 
 export interface AppState {
   version: 2;
   settings: Settings;
   stats: Partial<Record<SkillId, SkillStats>>;
   lessons: Record<number, { screen: number; done: boolean }>;
+  play: PlayState;
 }
 
 export const defaultState = (): AppState => ({
   version: 2,
-  settings: { format: 'home6', fourColor: false, theme: 'system', model: DEFAULT_MODEL, provider: 'openai', geminiModel: DEFAULT_GEMINI_MODEL },
+  settings: { format: 'home6', fourColor: false, theme: 'system', model: DEFAULT_MODEL, provider: 'openai', geminiModel: DEFAULT_GEMINI_MODEL, playBlind: false },
   stats: {},
   lessons: {},
+  play: defaultPlay(),
 });
 
 function safeGet(key: string): string | null {
@@ -74,6 +96,7 @@ export function normalise(x: unknown): AppState {
       model: typeof st.model === 'string' && st.model.trim() ? st.model.trim() : DEFAULT_MODEL,
       provider: st.provider === 'gemini' ? 'gemini' : 'openai',
       geminiModel: typeof st.geminiModel === 'string' && st.geminiModel.trim() ? st.geminiModel.trim() : DEFAULT_GEMINI_MODEL,
+      playBlind: !!st.playBlind,
     },
     stats: Object.fromEntries(
       Object.entries(src.stats ?? {}).map(([k, v]) => [k, {
@@ -84,7 +107,38 @@ export function normalise(x: unknown): AppState {
       }]),
     ),
     lessons: typeof src.lessons === 'object' && src.lessons ? src.lessons : {},
+    play: normalisePlay((src as { play?: unknown }).play),
   };
+}
+
+const num = (x: unknown, d = 0) => (typeof x === 'number' && Number.isFinite(x) ? x : d);
+function normalisePlay(x: unknown): PlayState {
+  const d = defaultPlay();
+  if (!x || typeof x !== 'object') return d;
+  const o = x as Partial<PlayState>;
+  const t = o.table;
+  const level = t && typeof t === 'object' ? Math.max(0, Math.min(LEVELS.length - 1, Math.round(num(t.level)))) : 0;
+  return {
+    cookies: Math.max(0, num(o.cookies, d.cookies)),
+    dollars: Math.max(0, num(o.dollars, d.dollars)),
+    table: t && typeof t === 'object' && num(t.stack) > 0
+      ? { level, stack: num(t.stack), button: Math.max(0, Math.min(5, Math.round(num(t.button)))), handNo: Math.max(0, Math.round(num(t.handNo))) }
+      : null,
+    bestLevel: Math.max(0, Math.min(LEVELS.length - 1, Math.round(num(o.bestLevel)))),
+    handsPlayed: Math.max(0, Math.round(num(o.handsPlayed))),
+    leaks: Object.fromEntries(
+      Object.entries(o.leaks && typeof o.leaks === 'object' ? o.leaks : {}).map(([k, v]) => [k, {
+        good: num(v?.good), ok: num(v?.ok), mistake: num(v?.mistake),
+        recent: Array.isArray(v?.recent) ? v!.recent.slice(-20).map((n) => (n ? 1 : 0)) : [],
+      }]),
+    ),
+  };
+}
+
+/** Tally one coached decision. `recent` keeps 1 for good/ok and 0 for a mistake (last 20). */
+export function recordDecision(p: PlayState, leak: Leak, v: Verdict): PlayState {
+  const cur = p.leaks[leak] ?? { good: 0, ok: 0, mistake: 0, recent: [] };
+  return { ...p, leaks: { ...p.leaks, [leak]: { ...cur, [v]: cur[v] + 1, recent: [...cur.recent, v === 'mistake' ? 0 : 1].slice(-20) } } };
 }
 
 /** Backup JSON. Built from the state object only – the API key is stored elsewhere and never included. */
