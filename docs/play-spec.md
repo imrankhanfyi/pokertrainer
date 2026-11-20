@@ -34,6 +34,19 @@ A throwaway probe graded about 12 draw-call spots and 10 preflop sizing spots. T
   - "Win sometimes" outs counted plain ace-high.
 - **Open item:** the user should still apply the 80% rule by playing and reading the coach.
 
+## Independent review (2026-11-20, Opus red-team on 30 simulated panels)
+- **Result:** 27 of 30 verdicts accepted as right or defensible for a learner. All 6 preflop sizing panels were judged sound.
+- **Fixed after the review:**
+  1. A flush or straight that uses only one of your cards on a board with four to it now counts as *medium*, not strong. Bots no longer call raises with a 4-high flush, and the coach no longer says "raise" with a 9-high flush.
+  2. Raises are judged by your equity against the hands that **call the raise**, not against the bettor's whole range.
+  3. Bet or check: a high card keeps half its showdown share instead of zero. Bets that are ahead but get called by better hands are labelled "protect your hand", not "bluff". Bluff sizes within a small margin are all good, with ⅔ or ½ pot preferred. For value, any bet from ½ pot up is good (these bots call a lot, so the biggest bet is "best").
+  4. The panel says "first to act" (lead or continuation bet) instead of "checked to me" when nobody has acted yet.
+  5. A coin-flip price that free cards or later bets tip over now grades "call" as good.
+  6. JJ on an A-Q board reads "an underpair", not "a small pair".
+- **Still open:**
+  - Hand-strength percentiles ("better than X% of hands") use equity against a random hand, which ranks suited connectors below offsuit broadways.
+  - The value-bet "best" size leans to pot because the bots' strong hands call any size.
+
 ## Known simplifications (say so if a verdict looks off)
 - Multiway pots: the coach measures you against the bettor only, and says so.
 - Bet-or-check values look at one street only.

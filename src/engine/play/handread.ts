@@ -73,7 +73,23 @@ export function classify(hole: readonly Card[], board: readonly Card[]): Kind {
   const hr = hole.map(rankValue);
   const pocket = hr[0] === hr[1];
   const matches = [...new Set(hr.filter((r) => br.includes(r)))];
-  if (v.category >= Category.Straight) return hasOwnHand(hole, board) ? 'strong' : 'weak';
+  if (v.category >= Category.Straight) {
+    if (!hasOwnHand(hole, board)) return 'weak';
+    if (v.category === Category.Flush) {
+      // Four of the suit on the board: any one card of that suit makes a flush, so only a high one is strong.
+      for (const s of SUITS) {
+        if (board.filter((c) => suitOf(c) === s).length < 4) continue;
+        const mine = hole.filter((c) => suitOf(c) === s).map(rankValue);
+        if (mine.length && Math.max(...mine) < 12) return 'medium';
+      }
+    }
+    if (v.category === Category.Straight) {
+      // A straight that uses only one of your cards (four to it on the board) is easily beaten or split.
+      const b = maskOf(board);
+      if (hole.some((h) => hasStraight(b | bit(rankValue(h))))) return 'medium';
+    }
+    return 'strong';
+  }
   if (v.category >= Category.Trips) return matches.length || pocket ? 'strong' : 'weak';
   if (v.category === Category.TwoPair && matches.length === 2) return 'strong';
   const d = drawInfo(hole, board);

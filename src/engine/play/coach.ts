@@ -79,7 +79,7 @@ function handLabel(hole: Combo, board: Card[]): string {
   }
   return `${CATEGORY_NAME[v.category].toLowerCase()}${draw}`;
   function pairLabel(): string {
-    if (hr[0] === hr[1]) return hr[0] > br[0] ? 'an overpair' : hr[0] > (br[1] ?? 0) ? 'a pocket pair below the top card' : 'a small pocket pair';
+    if (hr[0] === hr[1]) return hr[0] > br[0] ? 'an overpair' : hr[0] > (br[1] ?? 0) ? 'a pocket pair below the top card' : hr[0] > (br[br.length - 1] ?? 0) ? 'an underpair (below two board cards)' : 'a small pocket pair';
     const m = Math.max(...hr.filter((r) => br.includes(r)));
     const kick = Math.max(...hr.filter((r) => r !== m), 0);
     if (m === br[0]) return `top pair${kick ? `, ${RANK_WORD[kick]} kicker` : ''}`;
@@ -362,15 +362,36 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
   const margin = 0.02 * finalPot;
   const strongMade = own && (river ? eq : eqNow) >= 0.7;
 
+  // ---- a raise is only worth it if you're ahead of the hands that CALL it
+  const stdRaise = Math.max(legal.minTo, Math.min(legal.maxTo, 3 * s.currentBet));
+  let eqVsCallers = 0;
+  if (legal.canBetOrRaise && bSeat >= 0) {
+    const raiseBy = stdRaise - s.currentBet;
+    const cctx = synthCtx({ street: s.street, board: s.board, pos: s.pos[bSeat], bb }, pot + raiseBy, raiseBy, opps, false, 2);
+    let num = 0, den = 0;
+    for (const { c, w } of live(r)) {
+      const cont = 1 - policy(cctx, c, sk).fold;
+      num += w * cont * showdown(hero.hole, c, s.board);
+      den += w * cont;
+    }
+    eqVsCallers = den ? num / den : 0;
+  }
+
   // ---- verdicts
   let callV: Verdict, foldV: Verdict, raiseV: Verdict, best: 'fold' | 'call' | 'raise', reason: string;
   const strongDraw = drawing && eq >= 0.28;
-  if (strongMade) {
+  if (strongMade && eqVsCallers >= 0.55) {
     best = 'raise'; raiseV = 'good'; callV = 'ok'; foldV = 'mistake';
-    reason = `You're ahead of ${pc(river ? eq : eqNow)} of the hands ${who} bets here – raise to get more chips in while you're ahead. Calling is fine too.`;
+    reason = `You're ahead of ${pc(river ? eq : eqNow)} of the hands ${who} bets here, and still ahead of ${pc(eqVsCallers)} of the hands that would call a raise – raise to get more chips in while you're ahead. Calling is fine too.`;
+  } else if (strongMade) {
+    best = 'call'; callV = 'good'; foldV = 'mistake'; raiseV = eqVsCallers >= 0.45 ? 'ok' : 'mistake';
+    reason = `You're ahead of most of the hands ${who} bets (${pc(river ? eq : eqNow)}), but if you raise, they only continue with their best hands – and against those you win just ${pc(eqVsCallers)}. Call: keep the worse hands in, don't get re-raised by the better ones.`;
   } else if (evDirect >= margin) {
     best = 'call'; callV = 'good'; foldV = 'mistake'; raiseV = strongDraw || eqNow >= 0.55 ? 'ok' : 'mistake';
     reason = `You need ${pc(need)} and you have about ${pc(eq)}. The price is right – call.`;
+  } else if (evDirect >= -margin && free + implied >= margin) {
+    best = 'call'; callV = 'good'; foldV = 'ok'; raiseV = strongDraw ? 'ok' : 'mistake';
+    reason = `You need ${pc(need)} and you have about ${pc(eq)} – about even on today's price, and the ${free > implied ? 'free cards you\'ll sometimes get' : 'extra chips you win when you hit'} tip it. Call.`;
   } else if (evDirect >= -margin) {
     best = 'call'; callV = 'ok'; foldV = 'ok'; raiseV = strongDraw ? 'ok' : 'mistake';
     reason = `You need ${pc(need)} and you have about ${pc(eq)} – too close to matter. Calling and folding are both fine.`;
@@ -436,7 +457,6 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
     { id: 'fold', label: 'Fold', verdict: foldV, why: '' },
     { id: 'call', label: `Call ${B(C)}`, verdict: callV, why: '' },
   ];
-  const stdRaise = Math.max(legal.minTo, Math.min(legal.maxTo, 3 * s.currentBet));
   if (legal.canBetOrRaise) options.push({ id: 'raise', label: `Raise to ${B(stdRaise)}`, verdict: raiseV, why: '', to: stdRaise });
   const bestLine = best === 'raise' ? `Raise to about ${B(stdRaise)}` : best === 'call' ? `Call ${B(C)}` : 'Fold';
   const leak: Leak = drawing ? 'call-draw' : 'call-made';
@@ -487,9 +507,10 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
     for (const h of heroNext) {
       if (h.card === c[0] || h.card === c[1]) continue;
       n++;
-      if (!h.own) continue;
       const vv = evaluate([...c, ...s.board, h.card]).score;
-      wn += h.score > vv ? 1 : h.score === vv ? 0.5 : 0;
+      const res = h.score > vv ? 1 : h.score === vv ? 0.5 : 0;
+      // With nothing of your own you can't call a later bet, but it may check down: count half.
+      wn += h.own ? res : res * 0.5;
     }
     return n ? wn / n : 0;
   };
@@ -522,22 +543,35 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const labelOf = (row: { frac: number }) => FRAC_LABEL[FRACS.indexOf(row.frac as never)];
   const half = rows.find((x) => x.frac === 1 / 2) ?? rows[0];
   const evCheck = eqAll * pot;
-  const bestRow = rows.reduce((a, b) => (b.ev > a.ev ? b : a));
+  const topRow = rows.reduce((a, b) => (b.ev > a.ev ? b : a));
   const margin = 0.03 * pot;
-  const betBetter = bestRow.ev > evCheck + margin;
+  const betBetter = topRow.ev > evCheck + margin;
+  // Sizes within a small margin of the best are all "good". Among those, prefer ⅔ pot, then ½:
+  // one steady size for value and bluffs alike, so your size never gives your hand away.
+  const inBand = (row: (typeof rows)[number]) => row.ev >= topRow.ev - 2 * margin;
+  const PREF = [2 / 3, 1 / 2, 1, 1 / 3];
+  // Value bets: against players who call this much, bigger wins more – but any ½-pot-or-bigger
+  // value bet is good, so the standard ⅔ is never marked down.
+  const valueSpot = topRow.eqIfCalled >= 0.5;
+  const bestRow = valueSpot ? topRow : PREF.map((f) => rows.find((x) => x.frac === f)).find((x) => x && inBand(x)) ?? topRow;
   const rowVerdict = (row: (typeof rows)[number]): Verdict => {
-    if (betBetter) return row.ev >= bestRow.ev - margin ? 'good' : row.ev >= evCheck ? 'ok' : 'mistake';
+    if (betBetter && valueSpot && row.frac >= 1 / 2 && row.ev > evCheck + margin) return 'good';
+    if (betBetter) return inBand(row) ? 'good' : row.ev >= evCheck ? 'ok' : 'mistake';
     return row.ev >= evCheck - margin ? 'ok' : 'mistake';
   };
   // Passing up a bluff is fine for a learner; passing up value with a strong hand is the leak.
   const checkV: Verdict = !betBetter ? 'good' : bestRow.eqIfCalled < 0.5 || bestRow.ev - evCheck < 4 * margin ? 'ok' : 'mistake';
 
   const valueBet = bestRow.eqIfCalled >= 0.5;
+  const protect = !valueBet && eqAll >= 0.5;
   const names = oppSeats.map((seat) => botName(s, seat)).join(' and ');
+  const steady = ' Sizes close to it work about as well; a steady ⅔ pot keeps your bets from giving your hand away.';
   const reason = betBetter
     ? valueBet
-      ? `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'} a ${labelOf(bestRow)} bet you still win about ${pc(bestRow.eqIfCalled)} – worse hands are paying you.`
-      : `Bet as a bluff: a ${B(bestRow.bet)} bet needs everyone to fold ${pc(bestRow.bluffNeed)} of the time to pay for itself, and here they fold about ${pc(bestRow.allFold)}.`
+      ? `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'} a ${labelOf(bestRow)} bet you still win about ${pc(bestRow.eqIfCalled)} – worse hands are paying you. These players call a lot, so a big bet earns the most here; any bet from ½ pot up is good.`
+      : protect
+        ? `Bet to protect your hand: you're ahead now (${pc(eqAll)}), but many of the hands behind you could catch up for free. A bet makes them fold (${pc(bestRow.allFold)}) or pay.${steady}`
+        : `Bet as a bluff: a ${B(bestRow.bet)} bet needs everyone to fold ${pc(bestRow.bluffNeed)} of the time to pay for itself, and here they fold about ${pc(bestRow.allFold)}. Checking is fine too.`
     : eqAll >= 0.45
       ? `Check: your hand wins a fair share at showdown (${pc(eqAll)}), but a bet mostly gets called by better hands and folds out worse ones.`
       : `Check: a bluff needs them to fold more often than they will – ${B(half.bet)} needs ${pc(half.bluffNeed)} folds and they fold about ${pc(half.allFold)}.`;
@@ -545,7 +579,8 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const read: WorkingStep[] = [];
   read.push({ text: `${ord[0]} **What I'm holding:** ${handLabel(hero.hole, s.board)}.` });
   oppSeats.forEach((seat, k) => read.push({ text: `${makeupLine(ranges[k], s.board, botName(s, seat))} Against those hands I win about **${pc(eqVs[k])}**${river ? '' : ' (looking one card ahead)'}.` }));
-  read.push({ text: `${ord[1]} **The pot:** ${B(pot)}, and it's checked to me.`, visual: { kind: 'bars', need: 50, have: Math.round(eqAll * 100), needLabel: 'half', haveLabel: 'my share' } });
+  const firstToAct = !s.log.some((a) => a.street === s.street && a.kind !== 'post' && a.seat !== HERO);
+  read.push({ text: `${ord[1]} **The pot:** ${B(pot)}${firstToAct ? `, and I'm first to act – ${aggr === HERO ? 'I raised before the flop, so a bet here is a "continuation bet"' : aggr >= 0 ? `a bet here is a "lead" into ${botName(s, aggr)}, who raised before the flop` : 'nobody raised before the flop'}` : ", and it's checked to me"}.`, visual: { kind: 'bars', need: 50, have: Math.round(eqAll * 100), needLabel: 'half', haveLabel: 'my share' } });
 
   const think: WorkingStep[] = [];
   think.push({ text: `${ord[2]} **Each bet size (rough – this street only):**\n${rows.map((row) => `• ${labelOf(row)} (${B(row.bet)}): everyone folds ${pc(row.allFold)}; if called I win ${pc(row.eqIfCalled)} → worth about ${row.ev >= 0 ? '+' : ''}${B(row.ev)}`).join('\n')}\n• Check: worth about +${B(evCheck)}`, visual: { kind: 'bars', need: Math.round(half.bluffNeed * 100), have: Math.round(half.allFold * 100), needLabel: `folds a ½-pot bluff needs`, haveLabel: 'how often they fold' } });
@@ -556,7 +591,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const bestLine = betBetter ? `Bet ${labelOf(bestRow)} (${B(bestRow.bet)})` : 'Check';
 
   return {
-    kind: 'checked-to', street: s.street, title: `${cap(s.street)} – checked to you`, read, think, options, bestLine,
+    kind: 'checked-to', street: s.street, title: `${cap(s.street)} – ${firstToAct ? 'first to act' : 'checked to you'}`, read, think, options, bestLine,
     grade: (a) => {
       if (a.kind === 'check' || a.kind === 'call') {
         return { verdict: checkV, headline: checkV === 'good' ? 'Good – you checked.' : checkV === 'ok' ? `Fine – you checked; ${bestLine.toLowerCase()} wins a little more.` : `Mistake – you checked; an expert would ${bestLine.toLowerCase()}.`, why: reason, leak: 'bet-check' };
@@ -569,7 +604,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
       const v = rowVerdict(row);
       const betVerdict: Verdict = betBetter ? 'good' : v;
       const sizeV: Verdict = betBetter ? v : v;
-      const sizeText = `Your ${B(to)} (${pc(frac)} of the pot): everyone folds about ${pc(row.allFold)}; when called you win ${pc(row.eqIfCalled)}.${betBetter && row !== bestRow ? ` ${labelOf(bestRow)} (${B(bestRow.bet)}) works out a bit better.` : ''}`;
+      const sizeText = `Your ${B(to)} (${pc(frac)} of the pot): everyone folds about ${pc(row.allFold)}; when called you win ${pc(row.eqIfCalled)}.${betBetter && !inBand(row) ? ` ${labelOf(bestRow)} (${B(bestRow.bet)}) works out a bit better.` : ''}`;
       const verdict: Verdict = betBetter ? (sizeV === 'mistake' ? 'ok' : 'good') : betVerdict;
       const headline = verdict === 'good' ? `Good – you bet ${B(to)}.` : verdict === 'ok' ? `Fine – you bet ${B(to)}; ${bestLine.toLowerCase()} is a little better.` : `Mistake – you bet ${B(to)}; an expert would ${bestLine.toLowerCase()}.`;
       return { verdict, headline, why: reason, leak: 'bet-check', size: betBetter ? { verdict: sizeV, text: sizeText } : undefined };
