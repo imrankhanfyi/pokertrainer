@@ -314,9 +314,9 @@ function ExplainMore({ d }: { d: Decision }) {
 
 const streetName = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-function CollapsedDecision({ d }: { d: Decision }) {
+function CollapsedDecision({ d, open }: { d: Decision; open?: boolean }) {
   return (
-    <details className="pm-old">
+    <details className="pm-old" open={open}>
       <summary><span className={`pm-dot ${d.grade.verdict}`} aria-hidden="true" />{streetName(d.analysis.street)}: {d.grade.headline}</summary>
       <DecisionBody d={d} />
     </details>
@@ -352,7 +352,7 @@ function CoachPanel({ analysis, decisions, blind, finished }: { analysis: Analys
         ) : (
           <p className="muted">The coach shows its thinking when it’s your turn.</p>
         )}
-        {older.length > 0 && <div className="pm-older">{[...older].reverse().map((d, i) => <CollapsedDecision key={i} d={d} />)}</div>}
+        {older.length > 0 && <div className="pm-older">{[...older].reverse().map((d, i) => <CollapsedDecision key={`${d.state.handNo}-${d.state.log.length}`} d={d} open={i === 0 && !!analysis} />)}</div>}
       </>
     );
   }

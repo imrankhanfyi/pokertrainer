@@ -184,13 +184,14 @@ for (const scheme of ['light', 'dark']) {
       await page.locator('.chat-note').waitFor({ timeout: 5000 });
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-explain.png` });
       await page.keyboard.press('Escape');
-      // Finish the hand by checking/calling.
+      // Finish the hand by checking/calling. A bust shows "Rebuy" instead of "Next hand".
+      const handOver = page.getByRole('button', { name: /^(Next hand|Rebuy|Not enough to rebuy|Back to lobby)/ });
       for (let i = 0; i < 400; i++) {
-        if (await nextHand.isVisible()) break;
+        if (await handOver.first().isVisible()) break;
         if (await heroTurn.isVisible()) await heroTurn.click();
         await page.waitForTimeout(200);
       }
-      if (!(await nextHand.isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
+      if (!(await handOver.first().isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-result.png`, fullPage: true });
       const rw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       if (rw) { failures++; console.log(`✗ ${scheme}/${size.name}/play result: overflow`); }

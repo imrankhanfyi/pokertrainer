@@ -38,7 +38,11 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
   - `npm test`, `npm run build`, then `npm run layout` (WebKit, iPhone SE/15/Pro Max, light and dark).
   - The layout check needs the Playwright WebKit browser: `npx playwright install webkit`, ~300 MB. The user's disk is tight, so delete `~/Library/Caches/ms-playwright` and `layout-shots/` afterwards.
 
-## Where to pick up (as of 2026-11-16)
+## Where to pick up (as of 2026-11-20)
+0. **Play mode is on branch `play-mode`. It is not merged or pushed** (pushing `main` deploys).
+   - The user still has to try it, and to apply their probe rule from `docs/play-spec.md`: about 80% of the coach's verdicts must look right to them.
+   - Open items from the review are listed in that doc.
+   - Merge from the main checkout only once the user approves. Remove this item when it's merged.
 1. **Possible follow-ups from v2** (spec `docs/v2-spec.md`, history in `CHANGELOG.md`; on 2026-11-16 the user confirmed the number pad and the pot-odds teaching on iPhone):
    - Count a near miss on a typed answer as a close call (e.g. 48% when about 44% is expected). Today `gradeAnswer` only returns right or mistake for typed answers.
    - Add the chip and bar pictures to full-hand steps that face a bet.
