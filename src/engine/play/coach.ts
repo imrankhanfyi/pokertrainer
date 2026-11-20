@@ -16,7 +16,7 @@ import { evaluate, CATEGORY_NAME, Category } from '../evaluator';
 import { preflopAnswer, type PreAction } from '../preflop';
 import { SIZING, SITUATION_LABEL, type Situation } from '../../data/ranges';
 import { POS_NAME, type ChartPos, type Pos } from '../../data/positions';
-import type { WorkingStep } from '../scenarios/types';
+import type { Question, WorkingStep } from '../scenarios/types';
 import { type BotSkill, type Ctx, continueMap, ctxForDecision, policy } from './bots';
 import { type Combo, combosOf, drawInfo, hasOwnHand, topShare } from './handread';
 import { type Range, live, makeup, rangeOf } from './range';
@@ -34,7 +34,7 @@ export const LEAK_LABEL: Record<Leak, string> = {
   'bet-size': 'Bet size after the flop',
 };
 
-export interface CoachOption { id: 'fold' | 'check' | 'call' | 'raise' | 'bet'; label: string; verdict: Verdict; why: string }
+export interface CoachOption { id: 'fold' | 'check' | 'call' | 'raise' | 'bet'; label: string; verdict: Verdict; why: string; /** Chips, for bet/raise options. */ to?: number }
 /**
  * `leak` is the decision itself (play the hand? call? bet or check?). `size`, when present,
  * grades the amount separately – record it under 'preflop-size' (preflop) or 'bet-size' (after the flop).
@@ -283,7 +283,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   const options: CoachOption[] = [];
   if (legal.toCall > 0) options.push({ id: 'fold', label: 'Fold', verdict: vOf('fold'), why: '' });
   options.push({ id: legal.toCall > 0 ? 'call' : 'check', label: callLabel, verdict: vOf('call'), why: '' });
-  if (legal.canBetOrRaise) options.push({ id: 'raise', label: `Raise to ${B(stdTo)}`, verdict: vOf('raise'), why: '' });
+  if (legal.canBetOrRaise) options.push({ id: 'raise', label: `Raise to ${B(stdTo)}`, verdict: vOf('raise'), why: '', to: stdTo });
   // Folding when you can check is never right.
   if (legal.toCall === 0) for (const o of options) if (o.id === 'check' && action === 'fold') o.verdict = 'good';
   const bestLine = action === 'raise' ? `Raise to ${B(stdTo)}` : action === 'call' ? callLabel : legal.toCall === 0 ? 'Check' : 'Fold';
@@ -437,7 +437,7 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
     { id: 'call', label: `Call ${B(C)}`, verdict: callV, why: '' },
   ];
   const stdRaise = Math.max(legal.minTo, Math.min(legal.maxTo, 3 * s.currentBet));
-  if (legal.canBetOrRaise) options.push({ id: 'raise', label: `Raise to ${B(stdRaise)}`, verdict: raiseV, why: '' });
+  if (legal.canBetOrRaise) options.push({ id: 'raise', label: `Raise to ${B(stdRaise)}`, verdict: raiseV, why: '', to: stdRaise });
   const bestLine = best === 'raise' ? `Raise to about ${B(stdRaise)}` : best === 'call' ? `Call ${B(C)}` : 'Fold';
   const leak: Leak = drawing ? 'call-draw' : 'call-made';
 
@@ -552,7 +552,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   think.push({ text: `**Expert's verdict:** ${reason}` });
 
   const options: CoachOption[] = [{ id: 'check', label: 'Check', verdict: checkV, why: '' }];
-  if (legal.canBetOrRaise) rows.forEach((row) => options.push({ id: 'bet', label: `Bet ${labelOf(row)} (${B(row.bet)})`, verdict: rowVerdict(row), why: '' }));
+  if (legal.canBetOrRaise) rows.forEach((row) => options.push({ id: 'bet', label: `Bet ${labelOf(row)} (${B(row.bet)})`, verdict: rowVerdict(row), why: '', to: row.bet }));
   const bestLine = betBetter ? `Bet ${labelOf(bestRow)} (${B(bestRow.bet)})` : 'Check';
 
   return {
@@ -577,3 +577,41 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   };
 }
 
+
+// ------------------------------------------------------------------ "Explain more" (optional AI)
+const plain = (t: string) => t.replace(/\*\*/g, '').replace(/[①②③④⑤⑥⑦]\s*/g, '').replace(/\n/g, ' ');
+
+/**
+ * The coach's analysis as a practice Question, so the existing "Explain more" sheet can
+ * send it to the AI. The AI is told the app's verdict and asked to explain it, not overrule it.
+ */
+export function aiQuestion(an: Analysis, s: HandState, action: Action, g: Grade): { q: Question; yourAnswer: string; recommended: string; grade: 'right' | 'close' | 'mistake' } {
+  const hero = s.players[HERO];
+  const bb = s.blinds.bb;
+  const B = (chips: number) => `${r1(chips / bb)}bb`;
+  const yourAnswer = action.kind === 'fold' ? 'Fold' : action.kind === 'check' ? 'Check' : action.kind === 'call' ? `Call ${B(legalActions(s).toCall)}` : `${action.kind === 'bet' ? 'Bet' : 'Raise to'} ${B(action.to ?? 0)}`;
+  const history = s.log.filter((a) => a.kind !== 'post').map((a) => `${a.seat === HERO ? 'me' : s.players[a.seat].name} (${a.pos}) ${a.street}: ${a.kind}${a.kind === 'bet' || a.kind === 'raise' ? ` to ${B(a.to)}` : ''}`).join('; ');
+  const facts: Record<string, string> = {
+    game: '6-handed no-limit cash game against bots, 100bb stacks (Play mode)',
+    my_position: POS_NAME[s.pos[HERO]],
+    my_cards: `${showCard(hero.hole[0])} ${showCard(hero.hole[1])}`,
+    board: s.board.map(showCard).join(' ') || 'none yet (preflop)',
+    street: s.street,
+    pot: B(potTotal(s)),
+    action_so_far: history || 'none',
+    coach_read: an.read.map((r) => plain(r.text)).join(' | '),
+    ...(g.size ? { size_verdict: `${g.size.verdict}: ${plain(g.size.text)}` } : {}),
+  };
+  const q: Question = {
+    id: `play-${s.handNo}-${s.log.length}`,
+    skill: 'fullhand',
+    format: 'home6',
+    prompt: an.title,
+    choices: an.options.map((o, i) => ({ id: String(i), label: o.label })),
+    correct: '0',
+    close: g.verdict === 'ok',
+    explanation: an.think.map((t) => plain(t.text)).join(' '),
+    facts,
+  };
+  return { q, yourAnswer, recommended: an.bestLine, grade: g.verdict === 'good' ? 'right' : g.verdict === 'ok' ? 'close' : 'mistake' };
+}

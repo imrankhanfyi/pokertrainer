@@ -3,6 +3,7 @@ import { GLOSSARY } from '../data/glossary';
 import { listModelsFor } from '../lib/ai';
 import { ExplainError, PROVIDER_NAME, errorText } from '../lib/openai';
 import { DEFAULT_GEMINI_MODEL, DEFAULT_MODEL, defaultState, exportBackup, getApiKey, importBackup, isInstalledApp, maskKey, removeApiKey, setApiKey } from '../lib/storage';
+import { PlayBlindToggle } from './Play';
 import { Cards, FormatPicker, Segmented, Toast, TopBar } from '../ui/components';
 import { back, useApp } from '../ui/state';
 
@@ -94,6 +95,7 @@ export function Settings() {
           </label>
           <div style={{ marginTop: 10 }}><Cards cards={['As', 'Kh', 'Qd', 'Jc']} size="sm" /></div>
         </div>
+        <div className="setting"><PlayBlindToggle /></div>
         <div className="setting">
           <label className="lbl">Appearance</label>
           <Segmented label="Appearance" value={state.settings.theme} onChange={(t) => set({ theme: t })} options={[{ id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} />

@@ -2,6 +2,8 @@ import { LESSONS } from '../data/lessons';
 import { SKILLS } from '../engine/scenarios/types';
 import { isInstalledApp } from '../lib/storage';
 import { useApp } from '../ui/state';
+import { LEVELS } from '../engine/play/stakes';
+import { LeaksList } from './PlayLeaks';
 import { StorageNote } from './Settings';
 
 export function Stats() {
@@ -28,6 +30,15 @@ export function Stats() {
           );
         })}
       </div>
+      <h2>Play</h2>
+      <div className="card-section">
+        <div className="stat">
+          <div className="top"><span>Hands played</span><strong>{state.play.handsPlayed}</strong></div>
+          <div className="top" style={{ marginBottom: 0 }}><span>Best table reached</span><strong>{LEVELS[state.play.bestLevel].name}</strong></div>
+        </div>
+      </div>
+      <h3 style={{ marginTop: 14 }}>Your leaks</h3>
+      <LeaksList play={state.play} />
       <h2>Lessons</h2>
       <div className="card-section">
         {LESSONS.filter((l) => l.available).map((l) => (

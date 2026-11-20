@@ -18,6 +18,7 @@ export const Icon = {
   check: svg(<path d="M20 6L9 17l-5-5" />),
   x: svg(<path d="M18 6L6 18M6 6l12 12" />),
   spark: svg(<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6" />),
+  cards: svg(<><rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8.5 13.5)" /><rect x="10" y="3" width="11" height="15" rx="2" transform="rotate(8 15.5 10.5)" /></>),
   shuffle: svg(<><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" /></>),
 };
 

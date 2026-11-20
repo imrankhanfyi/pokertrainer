@@ -29,6 +29,7 @@ const PAGES = [
   ['lesson5', '#/lesson/5'],
   ['stats', '#/stats'],
   ['settings', '#/settings'],
+  ['play', '#/play'],
 ];
 // Small by design: chart cells (read-only grid; tap shows the hand), inline glossary words.
 const SMALL_OK = '.grid13 button, .gl, input.switch'; // switch: its whole row is the tap target (label)
@@ -63,6 +64,14 @@ async function expandFeedback(page) {
   const chart = page.getByRole('button', { name: /See the whole chart/ });
   if (await chart.count()) await chart.first().click();
   await page.waitForTimeout(500);
+}
+
+async function smallTargets(page) {
+  return page.evaluate((SMALL_OK) => [...document.querySelectorAll('button, input, a, [role=button]')]
+    .filter((el) => !el.matches(SMALL_OK) && el.offsetParent !== null)
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.height < 44 || r.width < 44)
+    .map(({ el, r }) => `${el.tagName.toLowerCase()}.${el.className || ''} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 20)}" ${Math.round(r.width)}x${Math.round(r.height)}`), SMALL_OK);
 }
 
 const browser = await webkit.launch();
@@ -145,6 +154,48 @@ for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-lesson${l}-table.png`, fullPage: true });
     }
 
+    // Play mode: sit at the Cookie Jar, check the coach's read, act, check the verdict card,
+    // open Explain more (mocked), and finish a hand to see the result banner.
+    await page.goto(base + '#/play');
+    await page.getByRole('button', { name: /Cookie Jar/ }).click();
+    const heroTurn = page.locator('.pm-actions .btn.primary');
+    const nextHand = page.getByRole('button', { name: 'Next hand' });
+    let acted = false;
+    for (let i = 0; i < 400 && !acted; i++) {
+      if (await nextHand.isVisible()) { await nextHand.click(); continue; }
+      if (await heroTurn.isVisible()) {
+        await page.locator('.pm-facts').waitFor();
+        const tap = await smallTargets(page);
+        for (const t of tap) smallReport.set(`play-table: ${t.replace(/\d+x\d+$/, '')}`, t);
+        await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-read.png`, fullPage: true });
+        await heroTurn.click();
+        acted = true;
+        break;
+      }
+      await page.waitForTimeout(250);
+    }
+    if (!acted) { failures++; console.log(`✗ ${scheme}/${size.name}/play: never reached the hero's turn`); }
+    else {
+      await page.locator('.pm-headline').first().waitFor({ timeout: 5000 });
+      const pw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      if (pw) { failures++; console.log(`✗ ${scheme}/${size.name}/play verdict: overflow`); }
+      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-verdict.png`, fullPage: true });
+      await page.getByRole('button', { name: /Explain more/ }).first().click();
+      await page.locator('.chat-note').waitFor({ timeout: 5000 });
+      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-explain.png` });
+      await page.keyboard.press('Escape');
+      // Finish the hand by checking/calling.
+      for (let i = 0; i < 400; i++) {
+        if (await nextHand.isVisible()) break;
+        if (await heroTurn.isVisible()) await heroTurn.click();
+        await page.waitForTimeout(200);
+      }
+      if (!(await nextHand.isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
+      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-result.png`, fullPage: true });
+      const rw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+      if (rw) { failures++; console.log(`✗ ${scheme}/${size.name}/play result: overflow`); }
+    }
+
     // Glossary sheet from a lesson link.
     await page.goto(base + '#/lesson/1');
     await page.locator('.gl').first().click();
@@ -157,5 +208,5 @@ await browser.close();
 await new Promise((r) => server.httpServer.close(r));
 console.log(`\nUndersized tap targets (<44px), excluding chart cells, inline glossary words and row-wrapped switches:`);
 console.log(smallReport.size ? [...smallReport.values()].map((s) => '  ' + s).join('\n') : '  none');
-console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/390/430px in light and dark; drill → feedback → Explain more works');
+console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/390/430px in light and dark; drill → feedback → Explain more works; Play: read → verdict → Explain more → hand result');
 process.exit(failures ? 1 : 0);
