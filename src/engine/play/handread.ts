@@ -107,22 +107,13 @@ export function combosOf(hc: HandClass): Combo[] {
 export const ALL_COMBOS: { c: Combo; hc: HandClass }[] = ALL_CLASSES.flatMap((hc) => combosOf(hc).map((c) => ({ c, hc })));
 
 /**
- * Preflop strength order of the 169 classes (best first). A fixed, hand-made-free order:
- * a Chen-style score, which tracks "equity vs a random hand" closely enough to decide
- * which hands a player keeps when a raise gets bigger.
+ * Preflop strength: each class's chance to win against one random hand, all in before
+ * the flop (Monte Carlo, 12,000 deals per class; generated once, seed 99). Used to order
+ * hands when a bot tightens against a bigger raise, and for "better than X% of hands".
  */
-function chen(hc: HandClass): number {
-  const pts = (r: number) => (r === 14 ? 10 : r === 13 ? 8 : r === 12 ? 7 : r === 11 ? 6 : r / 2);
-  const r1 = rankValue(hc[0] as Card), r2 = rankValue(hc[1] as Card);
-  if (hc.length === 2) return Math.max(5, pts(r1) * 2) + r1 / 100;
-  let s = pts(r1);
-  if (hc[2] === 's') s += 2;
-  const gap = r1 - r2 - 1;
-  s -= gap === 0 ? 0 : gap === 1 ? 1 : gap === 2 ? 2 : gap === 3 ? 4 : 5;
-  if (gap <= 1 && r1 < 12) s += 1;
-  return s + r1 / 100 + r2 / 1000;
-}
-export const STRENGTH_ORDER: HandClass[] = [...ALL_CLASSES].sort((a, b) => chen(b) - chen(a));
+const EQ_RAW = '22:0.505,33:0.543,44:0.57,55:0.611,66:0.631,77:0.665,88:0.685,99:0.714,AA:0.848,AKs:0.666,AQs:0.652,AJs:0.647,ATs:0.639,A9s:0.623,A8s:0.618,A7s:0.616,A6s:0.596,A5s:0.594,A4s:0.595,A3s:0.576,A2s:0.568,AKo:0.657,KK:0.827,KQs:0.636,KJs:0.628,KTs:0.618,K9s:0.599,K8s:0.58,K7s:0.574,K6s:0.565,K5s:0.557,K4s:0.551,K3s:0.543,K2s:0.531,AQo:0.643,KQo:0.616,QQ:0.8,QJs:0.609,QTs:0.586,Q9s:0.583,Q8s:0.558,Q7s:0.539,Q6s:0.534,Q5s:0.529,Q4s:0.522,Q3s:0.513,Q2s:0.506,AJo:0.627,KJo:0.61,QJo:0.587,JJ:0.768,JTs:0.572,J9s:0.558,J8s:0.538,J7s:0.517,J6s:0.513,J5s:0.5,J4s:0.488,J3s:0.486,J2s:0.472,ATo:0.626,KTo:0.596,QTo:0.576,JTo:0.55,TT:0.749,T9s:0.532,T8s:0.521,T7s:0.498,T6s:0.49,T5s:0.474,T4s:0.46,T3s:0.458,T2s:0.455,A9o:0.607,K9o:0.58,Q9o:0.555,J9o:0.536,T9o:0.52,98s:0.501,97s:0.485,96s:0.478,95s:0.466,94s:0.441,93s:0.436,92s:0.422,A8o:0.597,K8o:0.558,Q8o:0.536,J8o:0.513,T8o:0.492,98o:0.471,87s:0.485,86s:0.465,85s:0.451,84s:0.423,83s:0.405,82s:0.403,A7o:0.589,K7o:0.559,Q7o:0.518,J7o:0.498,T7o:0.479,97o:0.471,87o:0.453,76s:0.458,75s:0.437,74s:0.417,73s:0.406,72s:0.381,A6o:0.577,K6o:0.542,Q6o:0.513,J6o:0.476,T6o:0.457,96o:0.437,86o:0.435,76o:0.424,65s:0.429,64s:0.409,63s:0.396,62s:0.381,A5o:0.582,K5o:0.537,Q5o:0.511,J5o:0.469,T5o:0.437,95o:0.43,85o:0.419,75o:0.403,65o:0.397,54s:0.417,53s:0.402,52s:0.378,A4o:0.568,K4o:0.514,Q4o:0.497,J4o:0.469,T4o:0.444,94o:0.406,84o:0.397,74o:0.388,64o:0.375,54o:0.38,43s:0.379,42s:0.373,A3o:0.556,K3o:0.512,Q3o:0.479,J3o:0.456,T3o:0.429,93o:0.403,83o:0.371,73o:0.365,63o:0.374,53o:0.36,43o:0.346,32s:0.36,A2o:0.548,K2o:0.512,Q2o:0.472,J2o:0.448,T2o:0.416,92o:0.395,82o:0.37,72o:0.346,62o:0.338,52o:0.338,42o:0.33,32o:0.329';
+export const EQ_VS_RANDOM: ReadonlyMap<HandClass, number> = new Map(EQ_RAW.split(',').map((kv) => { const [k, v] = kv.split(':'); return [k, Number(v)] as [HandClass, number]; }));
+export const STRENGTH_ORDER: HandClass[] = [...ALL_CLASSES].sort((a, b) => EQ_VS_RANDOM.get(b)! - EQ_VS_RANDOM.get(a)!);
 export const STRENGTH_RANK = new Map(STRENGTH_ORDER.map((h, i) => [h, i]));
 /** Share of all starting hands at least this good (0 = best). */
 export function topShare(hc: HandClass): number {
