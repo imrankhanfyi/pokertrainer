@@ -395,6 +395,9 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
   } else if (evDirect >= -margin) {
     best = 'call'; callV = 'ok'; foldV = 'ok'; raiseV = strongDraw ? 'ok' : 'mistake';
     reason = `You need ${pc(need)} and you have about ${pc(eq)} – too close to matter. Calling and folding are both fine.`;
+  } else if (evDirect + free + implied >= margin) {
+    best = 'call'; callV = 'good'; foldV = 'ok'; raiseV = strongDraw ? 'ok' : 'mistake';
+    reason = `On today's price alone it's a fold (need ${pc(need)}, have ${pc(eq)}), but ${free > implied ? 'the free cards you\'ll often get' : 'the extra chips you win when you hit'} more than make up the gap. Call.`;
   } else if (evDirect + free + implied >= -margin) {
     best = 'call'; callV = 'ok'; foldV = 'ok'; raiseV = strongDraw ? 'ok' : 'mistake';
     reason = `On today's price alone it's a fold (need ${pc(need)}, have ${pc(eq)}), but ${free > implied ? 'the free cards you\'ll sometimes get' : 'the extra chips you win when you hit'} make up the gap. Calling is OK; folding is fine too.`;
@@ -553,12 +556,14 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   // Value bets: against players who call this much, bigger wins more – but any ½-pot-or-bigger
   // value bet is good, so the standard ⅔ is never marked down.
   const valueSpot = topRow.eqIfCalled >= 0.5;
-  const bestRow = valueSpot ? topRow : PREF.map((f) => rows.find((x) => x.frac === f)).find((x) => x && inBand(x)) ?? topRow;
+  const valueGood = (row: (typeof rows)[number]) => valueSpot && row.frac >= 1 / 2 && row.ev > evCheck + margin;
   const rowVerdict = (row: (typeof rows)[number]): Verdict => {
-    if (betBetter && valueSpot && row.frac >= 1 / 2 && row.ev > evCheck + margin) return 'good';
+    if (betBetter && valueGood(row)) return 'good';
     if (betBetter) return inBand(row) ? 'good' : row.ev >= evCheck ? 'ok' : 'mistake';
     return row.ev >= evCheck - margin ? 'ok' : 'mistake';
   };
+  // The size we recommend: ⅔ pot (then ½) whenever it grades good – one steady size for value and bluffs.
+  const bestRow = PREF.map((f) => rows.find((x) => x.frac === f)).find((x) => x && (inBand(x) || valueGood(x))) ?? topRow;
   // Passing up a bluff is fine for a learner; passing up value with a strong hand is the leak.
   const checkV: Verdict = !betBetter ? 'good' : bestRow.eqIfCalled < 0.5 || bestRow.ev - evCheck < 4 * margin ? 'ok' : 'mistake';
 
@@ -568,7 +573,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const steady = ' Sizes close to it work about as well; a steady ⅔ pot keeps your bets from giving your hand away.';
   const reason = betBetter
     ? valueBet
-      ? `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'} a ${labelOf(bestRow)} bet you still win about ${pc(bestRow.eqIfCalled)} – worse hands are paying you. These players call a lot, so a big bet earns the most here; any bet from ½ pot up is good.`
+      ? `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'} a ${labelOf(bestRow)} bet you still win about ${pc(bestRow.eqIfCalled)} – worse hands are paying you. Any bet from ½ pot up is good; these players call a lot, so even a pot-sized bet gets paid (${labelOf(topRow)} earns the most here).`
       : protect
         ? `Bet to protect your hand: you're ahead now (${pc(eqAll)}), but many of the hands behind you could catch up for free. A bet makes them fold (${pc(bestRow.allFold)}) or pay.${steady}`
         : `Bet as a bluff: a ${B(bestRow.bet)} bet needs everyone to fold ${pc(bestRow.bluffNeed)} of the time to pay for itself, and here they fold about ${pc(bestRow.allFold)}. Checking is fine too.`
@@ -638,7 +643,7 @@ export function aiQuestion(an: Analysis, s: HandState, action: Action, g: Grade)
     ...(g.size ? { size_verdict: `${g.size.verdict}: ${plain(g.size.text)}` } : {}),
   };
   const q: Question = {
-    id: `play-${s.handNo}-${s.log.length}`,
+    id: `play-${s.handNo}-${s.log.length}-${hero.hole.join('')}-${s.board.join('')}`,
     skill: 'fullhand',
     format: 'home6',
     prompt: an.title,
