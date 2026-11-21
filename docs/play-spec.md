@@ -1,6 +1,6 @@
 # Play mode – live hands with a coach (spec and decision record)
 
-Status: built on branch `play-mode` (2026-11-20). Not merged or deployed. Waiting for the user's review.
+Status: built on branch `play-mode` (2026-11-20), merged to `main` and deployed on 2026-11-21 at the user's request. Their 80% probe and further feedback are still to come.
 
 ## Why
 After the basics, the user found a local poker app more engaging than drills, but "the only learning is if I win or lose the hand". Play mode deals real hands against bots, and a coach explains each decision the way a seasoned player would think about it. It judges the **decision, not the result**.

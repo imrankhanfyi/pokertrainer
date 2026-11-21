@@ -16,6 +16,7 @@ Also built: practice mode with "Mix it up", stats, settings, and the optional "E
 **Play mode** (the Play tab) deals live 6-handed cash hands against five bots:
 - **Stakes:** you start at the Cookie Jar and climb a ladder of stakes to the Million-Dollar Table. It's all play money.
 - **The coach:** under the betting buttons, "Inside the expert's head" shows the facts an expert weighs before acting: your hand, the price and your chances. After you act it shows the verdict and the reasoning, with the same pictures as the pot-odds drill.
+- **Skip ahead:** while the bots are acting, tap the table to jump to the next card.
 - **Play blind:** this setting hides the coach until the hand is over, then reviews every decision.
 - **Leaks:** the coach tallies your mistakes by type, such as raise size or calling with draws, on Progress.
 

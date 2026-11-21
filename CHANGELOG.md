@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-11-21 – Play mode merged to `main` and deployed
+The user asked to ship `play-mode` so they can try it on the live app and send more feedback. Their 80%-looks-right probe (`docs/play-spec.md`) is still to come.
+
 ## 2026-11-21 (later) – Play mode: less text, flatter table
 The user found the coach "still too text-heavy overall" and asked for a flatter, oval table.
 - **Brief by default.** Each coach step has a `brief` (a few words) shown with its picture; the full text sits behind "Full reasoning" (after acting) or "More detail" (before). Average words shown, 8 panels per kind (scratch probe): preflop 44→23 before acting and 117→58 after; bet-or-check 57→23 and 149→65; facing a bet 110→42 and 93→52.
