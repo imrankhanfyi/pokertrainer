@@ -14,13 +14,14 @@
 import { type Card, type HandClass, type Rng, classOf, describeClass, remainingDeck, seededRng, showCard, shuffled } from '../cards';
 import { evaluate, CATEGORY_NAME, Category } from '../evaluator';
 import { preflopAnswer, type PreAction } from '../preflop';
-import { SIZING, SITUATION_LABEL, type Situation } from '../../data/ranges';
+import { SIZING, type Situation } from '../../data/ranges';
 import { POS_NAME, type ChartPos, type Pos } from '../../data/positions';
 import type { Question, WorkingStep } from '../scenarios/types';
 import { type BotSkill, type Ctx, continueMap, ctxForDecision, policy } from './bots';
 import { type Combo, combosOf, drawInfo, hasOwnHand, topShare } from './handread';
 import { type Range, live, makeup, rangeOf } from './range';
 import { legalActions, potTotal } from './table';
+import { preflopWhy } from './preflopWhy';
 import type { Action, HandState, Street } from './types';
 
 export type Verdict = 'good' | 'ok' | 'mistake';
@@ -194,22 +195,25 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   else situation = ctx.raises === 1 ? 'raise' : '3bet';
 
   // ---- what to do with the hand
-  let action: PreAction, close: PreAction[] = [], note: string | undefined, chart: Analysis['chart'];
+  let action: PreAction, close: PreAction[] = [], chart: Analysis['chart'];
   let ruleText: string;
+  let whySteps: WorkingStep[] = [];
   if (situation === '3bet') {
     const ratio = ctx.myLastTo ? ctx.currentBet / ctx.myLastTo : 3;
     if (hc === 'AA' || hc === 'KK') { action = 'raise'; close = ['call']; ruleText = 'AA and KK re-raise again: you want all the chips in.'; }
     else if (['QQ', 'AKs', 'AKo'].includes(hc)) { action = 'call'; close = ['raise']; ruleText = 'QQ and AK are strong enough to continue against a re-raise – usually by calling.'; }
     else if (['JJ', 'TT', 'AQs'].includes(hc)) { action = ratio <= 3.5 ? 'call' : 'fold'; close = [ratio <= 3.5 ? 'fold' : 'call']; ruleText = `JJ, TT and AQs are borderline against a re-raise: call a normal one (up to about 3½× your raise), fold to a big one. This one is ${r1(ratio)}×.`; }
     else { action = 'fold'; ruleText = 'Against a re-raise, home-game players almost always have QQ+ or AK. Hands below JJ/AQs are behind and fold.'; }
+    whySteps = [{ text: `**The re-raise:** a re-raise is the strongest signal before the flop. In home games it almost always means a big pair (QQ, KK, AA) or ace-king. Against those, only the very best hands are ahead – and middling pairs are mostly hoping to hit a set.` }];
   } else {
     const cp = pos as ChartPos;
     const chartPos: ChartPos = situation === 'raise' && cp === 'UTG' ? 'HJ' : cp;
     const ans = preflopAnswer('home6', situation, chartPos, hc);
-    action = ans.action; close = ans.closeAlternatives; note = ans.note;
+    action = ans.action; close = ans.closeAlternatives;
     chart = { situation, pos: chartPos };
-    const verb = action === 'raise' ? 'raise' : action === 'call' ? (legal.toCall === 0 ? 'check' : 'call') : 'fold';
-    ruleText = `The ${POS_NAME[pos]} chart, ${SITUATION_LABEL[situation].toLowerCase()}: **${verb}** with ${describeClass(hc)}.${note ? ` ${note}` : ''}`;
+    const w = preflopWhy({ hc, pos, chartPos, situation, action, close, behind: behind.length, free: legal.toCall === 0 });
+    ruleText = w.why;
+    whySteps = w.steps;
   }
 
   // ---- raise sizing
@@ -275,8 +279,8 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   }
 
   // ---- think (after acting)
-  const think: WorkingStep[] = [{ text: `**Expert's rule:** ${ruleText}` }];
-  if (action === 'raise' || legal.canBetOrRaise) think.push({ text: `**Size:** ${sizeRule}` });
+  const think: WorkingStep[] = [...whySteps];
+  if (action === 'raise' && legal.canBetOrRaise) think.push({ text: `**Size:** ${sizeRule}` });
 
   const callLabel = legal.toCall === 0 ? 'Check' : `Call ${B(legal.toCall)}`;
   const vOf = (a: PreAction): Verdict => (a === action ? 'good' : close.includes(a) ? 'ok' : 'mistake');
@@ -298,7 +302,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
       if (pa === 'call' && legal.toCall === 0 && action === 'fold') verdict = 'good';
       const size = pa === 'raise' && a.to != null ? sizeGrade(a.to) : undefined;
       const did = pa === 'raise' ? `raised to ${B(a.to ?? 0)}` : pa === 'call' ? (legal.toCall === 0 ? 'checked' : 'called') : 'folded';
-      const headline = verdict === 'good' ? `Good – you ${did}.` : verdict === 'ok' ? `Fine – you ${did}; ${bestLine.toLowerCase()} is the textbook play.` : `Mistake – you ${did}; an expert would ${bestLine.toLowerCase()}.`;
+      const headline = verdict === 'good' ? `Good – you ${did}.` : verdict === 'ok' ? `Close call – you ${did}; ${bestLine.toLowerCase()} is slightly better.` : `Mistake – you ${did}; an expert would ${bestLine.toLowerCase()}.`;
       return { verdict, headline, why: ruleText.replace(/\*\*/g, ''), leak: 'preflop-hand', size };
     },
   };
@@ -454,7 +458,6 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
     if (evDirect < 0) lines.push(`To break even I'd need about +${B(-evDirect)} on average from those – I get +${B(free + implied)}.`);
     think.push({ text: `${ord[4]} ${lines.join(' ')}` });
   }
-  think.push({ text: `**Expert's verdict:** ${reason}` });
 
   const options: CoachOption[] = [
     { id: 'fold', label: 'Fold', verdict: foldV, why: '' },
@@ -589,7 +592,6 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
 
   const think: WorkingStep[] = [];
   think.push({ text: `${ord[2]} **Each bet size (rough – this street only):**\n${rows.map((row) => `• ${labelOf(row)} (${B(row.bet)}): everyone folds ${pc(row.allFold)}; if called I win ${pc(row.eqIfCalled)} → worth about ${row.ev >= 0 ? '+' : ''}${B(row.ev)}`).join('\n')}\n• Check: worth about +${B(evCheck)}`, visual: { kind: 'bars', need: Math.round(half.bluffNeed * 100), have: Math.round(half.allFold * 100), needLabel: `folds a ½-pot bluff needs`, haveLabel: 'how often they fold' } });
-  think.push({ text: `**Expert's verdict:** ${reason}` });
 
   const options: CoachOption[] = [{ id: 'check', label: 'Check', verdict: checkV, why: '' }];
   if (legal.canBetOrRaise) rows.forEach((row) => options.push({ id: 'bet', label: `Bet ${labelOf(row)} (${B(row.bet)})`, verdict: rowVerdict(row), why: '', to: row.bet }));
@@ -650,7 +652,7 @@ export function aiQuestion(an: Analysis, s: HandState, action: Action, g: Grade)
     choices: an.options.map((o, i) => ({ id: String(i), label: o.label })),
     correct: '0',
     close: g.verdict === 'ok',
-    explanation: an.think.map((t) => plain(t.text)).join(' '),
+    explanation: [plain(g.why), ...an.think.map((t) => plain(t.text))].join(' '),
     facts,
   };
   return { q, yourAnswer, recommended: an.bestLine, grade: g.verdict === 'good' ? 'right' : g.verdict === 'ok' ? 'close' : 'mistake' };

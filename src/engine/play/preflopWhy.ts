@@ -1,0 +1,218 @@
+/**
+ * Plain-English reasons for a preflop verdict, the way a coach would say them out loud.
+ *
+ * Every sentence is chosen *by the chart's action*, so the reasons can never argue for a
+ * different play than the verdict (the chart's own situation notes could: "defend with
+ * suited hands" next to "fold king-six suited"). Two parts:
+ *  - `why`: one line – what an expert plays from here among hands like yours, and where
+ *    your hand falls (read off the chart, so it always agrees with it).
+ *  - `steps`: the reasons – the seat or the raise in front of you, then what your kind
+ *    of hand needs to win – with pictures where one helps.
+ */
+import { type HandClass, type Rank, RANKS, RANK_NAMES, describeClass, combinations } from '../cards';
+import { type Chart, chartAction, getChart, type PreAction } from '../preflop';
+import type { Situation } from '../../data/ranges';
+import type { ChartPos, Pos } from '../../data/positions';
+import type { WorkingStep } from '../scenarios/types';
+
+const SEAT_PHRASE: Record<Pos, string> = {
+  UTG: 'under the gun', 'UTG+1': 'under the gun', 'UTG+2': 'under the gun', LJ: 'in the lojack', HJ: 'in the hijack',
+  CO: 'in the cutoff', BTN: 'on the button', SB: 'in the small blind', BB: 'in the big blind',
+} as Record<Pos, string>;
+
+const name = (r: Rank) => RANK_NAMES[r].toLowerCase();
+const plural = (r: Rank) => (r === '6' ? 'sixes' : `${name(r)}s`);
+/** "king-nine" / "sixes" – a hand inside a family, named without the suit. */
+const short = (hc: HandClass) => (hc.length === 2 ? plural(hc[0] as Rank) : `${name(hc[0] as Rank)}-${name(hc[1] as Rank)}`);
+
+/** The hands of the same kind, best first: all pairs; or the same top card with each smaller kicker, same suitedness. */
+function family(hc: HandClass): HandClass[] {
+  if (hc.length === 2) return [...RANKS].reverse().map((r) => `${r}${r}` as HandClass);
+  const top = hc[0] as Rank;
+  const kickers = [...RANKS].slice(0, RANKS.indexOf(top)).reverse();
+  return kickers.map((k) => `${top}${k}${hc[2]}` as HandClass);
+}
+function familyName(hc: HandClass): string {
+  if (hc.length === 2) return 'pairs';
+  return `${name(hc[0] as Rank)}-x ${hc[2] === 's' ? 'suited' : 'offsuit'}`;
+}
+
+type Run = { action: PreAction; hands: HandClass[] };
+function runs(chart: Chart, fam: HandClass[]): Run[] {
+  const out: Run[] = [];
+  for (const h of fam) {
+    const a = chartAction(chart, h);
+    const last = out[out.length - 1];
+    if (last && last.action === a) last.hands.push(h);
+    else out.push({ action: a, hands: [h] });
+  }
+  return out;
+}
+
+const verbOf = (a: PreAction, free: boolean) => (a === 'raise' ? 'raise' : a === 'call' ? (free ? 'check' : 'call') : 'fold');
+
+/** "pairs from sixes up", "king-x suited from king-nine to king-queen", "every ace-x suited". */
+function describeRun(r: Run, fam: HandClass[], famName: string): string {
+  if (r.hands.length === fam.length) return famName === 'pairs' ? 'every pair' : `every ${famName} hand`;
+  const hi = r.hands[0], lo = r.hands[r.hands.length - 1];
+  if (r.hands.length === 1) return hi.length === 2 ? `a pair of ${short(hi)}` : `${short(hi)} ${hi[2] === 's' ? 'suited' : 'offsuit'}`;
+  if (hi === fam[0]) return `${famName} from ${short(lo)} up`;
+  if (lo === fam[fam.length - 1]) return `${famName} from ${short(hi)} down`;
+  return `${famName} from ${short(lo)} to ${short(hi)}`;
+}
+
+/** Share of all 1,326 starting hands a chart raises (or plays at all). */
+export function chartShare(chart: Chart, which: 'raise' | 'play'): number {
+  let n = 0;
+  for (let i = 0; i < 13; i++) for (let j = 0; j < 13; j++) {
+    const r1 = RANKS[12 - i], r2 = RANKS[12 - j];
+    const hc = (i === j ? `${r1}${r1}` : i < j ? `${r1}${r2}s` : `${r2}${r1}o`) as HandClass;
+    const a = chartAction(chart, hc);
+    if (a === 'raise' || (which === 'play' && a === 'call')) n += i === j ? 6 : i < j ? 4 : 12;
+  }
+  return n / combinations(52, 2);
+}
+
+type Kind = 'bigpair' | 'smallpair' | 'acex' | 'broadway' | 'suitedconn' | 'weakhigh' | 'junk';
+function kindOf(hc: HandClass): Kind {
+  const a = RANKS.indexOf(hc[0] as Rank), b = RANKS.indexOf(hc[1] as Rank);
+  const T = RANKS.indexOf('T');
+  if (hc.length === 2) return a >= T ? 'bigpair' : 'smallpair';
+  if (a >= T && b >= T) return 'broadway';
+  if (hc[0] === 'A') return 'acex';
+  if (hc[2] === 's' && a - b <= 3 && a < T + 1) return 'suitedconn';
+  if (a >= RANKS.indexOf('J')) return 'weakhigh';
+  return 'junk';
+}
+
+export interface PreflopWhyInput {
+  hc: HandClass;
+  pos: Pos;
+  chartPos: ChartPos;
+  situation: Situation;
+  action: PreAction;
+  close: PreAction[];
+  /** Players still to act after you. */
+  behind: number;
+  /** True when calling costs nothing (big blind, nobody raised). */
+  free: boolean;
+}
+
+export function preflopWhy(x: PreflopWhyInput): { why: string; steps: WorkingStep[] } {
+  const chart = getChart('home6', x.situation, x.chartPos)!;
+  const fam = family(x.hc);
+  const famName = familyName(x.hc);
+  const rs = runs(chart, fam);
+  const seat = SEAT_PHRASE[x.pos] ?? 'here';
+  const lead = x.situation === 'open' ? `Folded to me ${seat}` : x.situation === 'raise' ? `Facing a raise ${seat}` : x.free ? `With only limpers in and me ${seat}` : `Facing limpers ${seat}`;
+  const plays = rs.filter((r) => r.action !== 'fold');
+  const verb = verbOf(x.action, x.free);
+  const pair = x.hc.length === 2;
+  const me = pair ? `My ${short(x.hc)}` : cap(describeClass(x.hc));
+  const is = pair ? 'are' : 'is';
+
+  // ---- the one line: what I play among hands like this, and where mine falls
+  let why: string;
+  if (!plays.length) {
+    why = `${lead}, I fold ${describeRun({ action: 'fold', hands: fam }, fam, famName)} – so ${describeClass(x.hc)} is a fold.`;
+  } else {
+    // One clause per verb ("raise A7s+, plus A5s"), raise first.
+    const parts = (['raise', 'call'] as PreAction[])
+      .map((a) => plays.filter((r) => r.action === a).map((r) => describeRun(r, fam, famName)))
+      .map((d, i) => (d.length ? `${verbOf(i === 0 ? 'raise' : 'call', x.free)} ${d.join(', plus ')}` : ''))
+      .filter(Boolean);
+    const folds = rs.some((r) => r.action === 'fold') && !x.free;
+    const all = folds ? [...parts, 'fold the rest'] : parts;
+    const list = all.length === 1 ? all[0] : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`;
+    const mine = rs.find((r) => r.hands.includes(x.hc))!;
+    const placed = mine.action === 'fold'
+      ? `${me} ${rs.indexOf(mine) === rs.length - 1 ? `${is} below that` : `${pair ? 'fall' : 'falls'} in the gap`}, so I fold.`
+      : mine.hands.length === 1
+        ? `That's this hand, so I ${verb}.`
+        : `${me} ${is} in ${parts.length > 1 ? `the ${verb} group` : 'that group'}, so I ${verb}.`;
+    why = `${lead}, I ${list}. ${placed}`;
+  }
+  if (x.close.length) why += ` It's a close one – ${x.close.map((a) => verbOf(a, x.free)).join(' or ')} is nearly as good.`;
+
+  // ---- reasons
+  const steps: WorkingStep[] = [];
+  steps.push(spotStep(x, chart));
+  const h = handStep(x);
+  if (h) steps.push(h);
+  return { why, steps };
+}
+
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+const pct = (f: number) => `${Math.round(f * 100)}%`;
+
+const OPEN_SEATS: ChartPos[] = ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
+const OPEN_LABEL: Record<string, string> = { UTG: 'Under the gun', HJ: 'Hijack', CO: 'Cutoff', BTN: 'Button', SB: 'Small blind' };
+
+/** Why this seat / this situation changes which hands are worth playing. */
+function spotStep(x: PreflopWhyInput, chart: Chart): WorkingStep {
+  if (x.situation === 'open') {
+    const rows = OPEN_SEATS.map((p) => ({ label: OPEN_LABEL[p], pct: Math.round(chartShare(getChart('home6', 'open', p)!, 'raise') * 100), mine: p === x.chartPos }));
+    const n = x.behind;
+    const text = x.pos === 'BTN'
+      ? `**The seat:** only the two blinds are left to act, and I act last on every later street – the best seat at the table. So I can raise far more hands here than anywhere else.`
+      : x.pos === 'SB'
+        ? `**The seat:** only the big blind is left to act, but I'll act first on every later street, which makes every hand harder to play. So I raise a fair number of hands, but fewer than the button.`
+        : `**The seat:** ${n} player${n === 1 ? '' : 's'} still act after me. Each one could wake up with a better hand, and most of them will act after me on every later street. The more players behind me, the fewer hands I raise.`;
+    return { text, visual: { kind: 'ladder', rows, caption: 'Share of hands an expert raises, folded to them, by seat' } };
+  }
+  if (x.situation === 'raise') {
+    const share = chartShare(chart, 'play');
+    return {
+      text: x.pos === 'BB'
+        ? `**The raise:** a raise usually means a good hand. I already have 1bb in, so calling is cheaper for me than for anyone else – that's why I play ${pct(share)} of hands here. But I'll act first on every later street, so the hands I keep need to hit the flop well and not be beaten by the same hand with a bigger card.`
+        : `**The raise:** a raise usually means a good hand, and players in home games rarely raise with junk. To call I need a hand that's often ahead of theirs or can hit something big. That's only about ${pct(share)} of hands from here.`,
+    };
+  }
+  if (x.free) return { text: `**The price:** nobody raised, so I can see the flop for free. Raising only makes sense with a hand that's ahead of the limpers.` };
+  return { text: `**The limpers:** players who just call usually hold middling hands. Strong hands raise to make them pay; hands that can hit something big can call cheaply; the rest fold.` };
+}
+
+/** What this kind of hand needs to win – the sentence is picked to agree with the action. */
+function handStep(x: PreflopWhyInput): WorkingStep | null {
+  const k = kindOf(x.hc);
+  const a = x.action;
+  const top = name(x.hc[0] as Rank);
+  const suited = x.hc[2] === 's';
+  const t = (s: string) => `**My hand:** ${s}`;
+  switch (k) {
+    case 'smallpair': {
+      const base = 'A small pair wins a big pot mostly by making three of a kind (a set) – about 1 flop in 8. The other 7 times there are usually bigger cards on the board and I\'m guessing.';
+      const tail = a === 'fold' ? ' From here that doesn\'t happen often enough to pay for it.'
+        : a === 'call' ? ' A cheap call is worth it, because when I hit, I can win a big pot from their good hand.'
+          : ' But with fewer players left, an unimproved pair is often already the best hand, so I raise.';
+      return { text: t(base + tail), visual: { kind: 'tiles', n: 8, win: 1, lose: 7 } };
+    }
+    case 'bigpair':
+      return { text: t(a === 'raise' ? 'a big pair is ahead of almost every hand before the flop. I want more chips in the pot while I\'m ahead.' : a === 'call' ? 'a good pair, but against a raise it can run into a bigger pair or ace-king. Calling keeps the pot smaller.' : 'a good pair, but this action says it\'s behind more often than not.') };
+    case 'acex':
+      return { text: t(a === 'fold'
+        ? `when I pair my ace, anyone else holding an ace usually has a bigger kicker. I'd win small pots and lose big ones.`
+        : a === 'call'
+          ? (suited ? 'an ace with a small kicker. Pairing it isn\'t worth much, but being suited it can make the best possible flush – worth a cheap look.' : 'an ace with a small kicker – worth seeing a flop at this price, but careful if I only pair the ace.')
+          : 'with fewer players left, an ace is often the best hand already, and when someone calls I can still make top pair or a flush.') };
+    case 'broadway':
+      return { text: t(a === 'fold'
+        ? (x.situation === 'raise' ? 'two high cards, but raisers often hold better ones (ace-king, king-queen, big pairs). When I pair, my kicker is often second best.' : 'two high cards, but with this many players to act, someone often holds bigger ones.')
+        : a === 'call' ? 'two high cards – when one pairs it\'s usually top pair. Good enough to see a flop, not strong enough to re-raise.'
+          : 'two high cards – when one pairs it\'s usually top pair with a good kicker. That\'s a strong hand from here.') };
+    case 'suitedconn':
+      return { text: t(a === 'fold'
+        ? 'suited and close together: it rarely makes top pair but can make straights and flushes. Those need a cheap flop and a good seat – not this spot.'
+        : a === 'call' ? 'suited and close together: it rarely makes top pair, but it makes straights and flushes – hidden hands that win big pots. A cheap call gives it that chance.'
+          : 'suited and close together. Raising often wins the blinds straight away, and when called it can make straights and flushes.') };
+    case 'weakhigh':
+      return { text: t(a === 'fold'
+        ? `when I pair my ${top}, anyone else with a ${top} usually has a bigger kicker. I'd win small pots and lose big ones${suited ? ' – being suited doesn\'t make up for that from here' : ''}.`
+        : a === 'call' ? `a ${top} with a middling kicker. ${suited ? 'Suited adds flush chances, so it\'s worth seeing the flop at this price' : 'Worth seeing the flop at this price'} – but careful if I only make one pair.`
+          : `with few players left, a ${top} is often the best hand, and they'll fold often enough to make raising pay.`) };
+    case 'junk':
+      return { text: t(a === 'fold' ? (suited ? 'small cards that don\'t connect well – even suited, it rarely makes a strong hand.' : 'unsuited, with no big card – it rarely makes a strong hand, and a pair with these cards is seldom the best one.')
+        : a === 'call' ? 'weak, but checking is free – I see the flop and give up if I miss.'
+          : 'weak cards, but only the blinds are left and they fold a lot. Raising wins the pot straight away often enough by itself.') };
+  }
+}

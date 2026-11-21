@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-21 – Play mode: plainer preflop coaching, skip ahead
+After the user's first hands (`play-mode` branch, not merged):
+- **Preflop wording.** The chart lookup ("The Under the gun chart, folded to you: fold with…") is replaced by a coach's sentence read off the chart for hands like yours: "Folded to me under the gun, I raise pairs from sixes up and fold the rest. My threes are below that, so I fold." The reasons follow (`src/engine/play/preflopWhy.ts`): the seat (with a new `ladder` picture of how many hands each seat raises), the raise or limpers in front of you, and what your kind of hand needs to win (set tiles for small pairs). Each reason is chosen by the chart's action, so it can't argue for a different play. The chart's situation notes are no longer appended (the big-blind note said "defend with suited hands" next to "fold king-six suited").
+- **No more saying it twice.** Every coach card repeated its reason as "Expert's rule/verdict"; that step is gone (the AI "Explain more" still gets the reason).
+- "Fine – …is the textbook play" → "Close call – …is slightly better". The size rule only shows when the expert would raise.
+- **The whole chart** ("See the whole chart") now shows after every preflop decision, not only after a miss, right under the verdict.
+- **Skip ahead.** While bots act, tap the table: they play at 60ms per action until the next card, your turn, or the end of the hand. The table is a real button ("Skip ahead to the next card"); the layout check taps it and requires progress within 2s.
+
 ## 2026-11-20 — Play mode (branch `play-mode`; spec in `docs/play-spec.md`)
 - **Play tab: live 6-handed cash hands against five bots.**
   - The bots play like the user's local app: they raise 3–4bb, very occasionally 10bb with a monster, and get tougher as the stakes rise.

@@ -3,13 +3,15 @@ import { type Card, classOf, seededRng, type Rng } from '../engine/cards';
 import { type Analysis, type Grade, analyse, sizeLeak } from '../engine/play/coach';
 import { chooseBotAction, skillFor } from '../engine/play/bots';
 import { applyAction, legalActions, nextButton, startHand } from '../engine/play/table';
-import type { Action, HandState, Legal, LoggedAction } from '../engine/play/types';
+import type { Action, HandState, Legal, LoggedAction, Street } from '../engine/play/types';
 import { BUY_IN_BB, LEVELS, buyIn, canSit, bankFor, type Level } from '../engine/play/stakes';
 import { recordDecision, type PlayState } from '../lib/storage';
 import { useApp } from '../ui/state';
 
 export const BOT_NAMES = ['Ava', 'Ben', 'Cleo', 'Dev', 'Elsa'];
 export const BOT_DELAY_MS = 700;
+/** Bot pace while skipping ahead (tap the table): fast, but each action still shows briefly. */
+export const BOT_FAST_MS = 60;
 
 /** One coached decision. `state` is the hand as it stood when you acted (for "Explain more"). */
 export interface Decision { analysis: Analysis; action: Action; grade: Grade; hand: string; hole: [Card, Card]; state: HandState }
@@ -74,6 +76,10 @@ export function usePlayTable(table: Table) {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [log, setLog] = useState<string[]>([]);
   const [leaveAfter, setLeaveAfter] = useState(false);
+  // Skip ahead: bots play fast until the street changes (the next card), it's your turn, or the hand ends.
+  const [skipFrom, setSkipFrom] = useState<{ handNo: number; street: Street } | null>(null);
+  const botsActing = !!hand && hand.toAct !== null && hand.toAct !== 0;
+  const fast = botsActing && !!skipFrom && skipFrom.handNo === hand!.handNo && skipFrom.street === hand!.street;
 
   const finished = !!hand && hand.toAct === null;
   const analysis = useMemo(() => (hand && hand.toAct === 0 ? analyse(hand, skill) : null), [hand, skill]);
@@ -98,9 +104,9 @@ export function usePlayTable(table: Table) {
       const next = applyAction(hand, a);
       setLog((l) => [...l, ...newLines(hand, next, bb)]);
       setHand(next);
-    }, BOT_DELAY_MS);
+    }, fast ? BOT_FAST_MS : BOT_DELAY_MS);
     return () => clearTimeout(t);
-  }, [hand, skill, bb]);
+  }, [hand, skill, bb, fast]);
 
   // Hand over: carry the stack, count the hand, move the button.
   useEffect(() => {
@@ -159,6 +165,9 @@ export function usePlayTable(table: Table) {
     level, bb, hand, finished, analysis, legal, decisions, log, leaveAfter,
     act, deal, leave,
     toggleLeave: () => setLeaveAfter((x) => !x),
+    /** Tap the table: bots finish this street quickly. Does nothing on your turn or between hands. */
+    skip: () => { if (hand && botsActing) setSkipFrom({ handNo: hand.handNo, street: hand.street }); },
+    canSkip: botsActing && !fast,
     busted: finished && table.stack <= 0,
     canRebuy: canSit(bank, level),
     rebuy,

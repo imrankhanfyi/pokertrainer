@@ -54,6 +54,15 @@ A throwaway probe graded about 12 draw-call spots and 10 preflop sizing spots. T
 - Bots don't adapt to the hero's tendencies.
 - A hand in progress isn't saved. Reloading restores the pre-hand stack.
 
+## Changes after the user's first hands (2026-11-21)
+- **Feedback:** the preflop wording was "hard to follow… not especially intuitive/visual" (it read like a chart lookup and said the same thing twice). The user liked the expandable chart. They also asked to fast-forward the bots ("tap the table to skip forward to the next card being turned over").
+- **Done:**
+  - Preflop reasons now come from `preflopWhy.ts`: a one-line placement read off the chart, then the seat, the action in front, and the hand.
+  - The duplicate "Expert's rule/verdict" step is removed.
+  - The chart shows after every preflop decision.
+  - Tapping the table skips ahead to the next card.
+- **Not changed:** the verdicts themselves, and the postflop wording beyond removing the duplicate.
+
 ## Possible next steps
 - "Explain more" (AI) on a coach card, passing the analysis facts.
 - Per-bot personalities at a table (one loose, one tight) with visible labels.

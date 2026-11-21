@@ -76,6 +76,7 @@ async function smallTargets(page) {
 
 const browser = await webkit.launch();
 let failures = 0;
+let totalSkips = 0;
 const smallReport = new Map();
 
 for (const scheme of ['light', 'dark']) {
@@ -161,6 +162,7 @@ for (const scheme of ['light', 'dark']) {
     const heroTurn = page.locator('.pm-actions .btn.primary');
     const nextHand = page.getByRole('button', { name: 'Next hand' });
     let acted = false;
+    let skips = 0;
     for (let i = 0; i < 400 && !acted; i++) {
       if (await nextHand.isVisible()) { await nextHand.click(); continue; }
       if (await heroTurn.isVisible()) {
@@ -177,6 +179,8 @@ for (const scheme of ['light', 'dark']) {
     if (!acted) { failures++; console.log(`✗ ${scheme}/${size.name}/play: never reached the hero's turn`); }
     else {
       await page.locator('.pm-headline').first().waitFor({ timeout: 5000 });
+      const chartBtn = page.getByRole('button', { name: 'See the whole chart' });
+      if (await chartBtn.first().isVisible()) await chartBtn.first().click();
       const pw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       if (pw) { failures++; console.log(`✗ ${scheme}/${size.name}/play verdict: overflow`); }
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-verdict.png`, fullPage: true });
@@ -186,12 +190,28 @@ for (const scheme of ['light', 'dark']) {
       await page.keyboard.press('Escape');
       // Finish the hand by checking/calling. A bust shows "Rebuy" instead of "Next hand".
       const handOver = page.getByRole('button', { name: /^(Next hand|Rebuy|Not enough to rebuy|Back to lobby)/ });
+      // Tap the table to skip ahead whenever the bots are acting: it must reach the next card,
+      // the hero's turn or the end of the hand within 2s (normal pace is 700ms per bot).
+      const skip = page.getByRole('button', { name: 'Skip ahead to the next card' });
+      const boardCount = () => page.locator('.pt-board .pcard').count();
       for (let i = 0; i < 400; i++) {
         if (await handOver.first().isVisible()) break;
         if (await heroTurn.isVisible()) await heroTurn.click();
+        else if (await skip.isVisible()) {
+          const before = await boardCount();
+          await skip.click();
+          let moved = false;
+          for (let k = 0; k < 20 && !moved; k++) {
+            await page.waitForTimeout(100);
+            moved = (await handOver.first().isVisible()) || (await heroTurn.isVisible()) || (await boardCount()) !== before;
+          }
+          if (moved) skips++;
+          else { failures++; console.log(`✗ ${scheme}/${size.name}/play: skip didn't advance within 2s`); break; }
+        }
         await page.waitForTimeout(200);
       }
       if (!(await handOver.first().isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
+      totalSkips += skips;
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-result.png`, fullPage: true });
       const rw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       if (rw) { failures++; console.log(`✗ ${scheme}/${size.name}/play result: overflow`); }
@@ -209,5 +229,6 @@ await browser.close();
 await new Promise((r) => server.httpServer.close(r));
 console.log(`\nUndersized tap targets (<44px), excluding chart cells, inline glossary words and row-wrapped switches:`);
 console.log(smallReport.size ? [...smallReport.values()].map((s) => '  ' + s).join('\n') : '  none');
+console.log(`Play skip-ahead taps that advanced: ${totalSkips}`);
 console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/390/430px in light and dark; drill → feedback → Explain more works; Play: read → verdict → Explain more → hand result');
 process.exit(failures ? 1 : 0);

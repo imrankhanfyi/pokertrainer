@@ -400,6 +400,15 @@ textarea.input { resize: vertical; font-family: inherit; color: inherit; line-he
 .wk-have-label.good { color: var(--good); }
 .wk-have-label.bad { color: var(--bad); }
 
+.wk-ladder { display: grid; gap: 4px; }
+.wk-ladder-cap { font-size: 12.5px; color: var(--ink-2); margin-bottom: 2px; }
+.wk-ladder-row { display: grid; grid-template-columns: 9.5em 1fr 3em; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
+.wk-ladder-track { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.wk-ladder-fill { display: block; height: 100%; background: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.wk-ladder-row.mine { color: var(--ink); font-weight: 800; }
+.wk-ladder-row.mine .wk-ladder-fill { background: var(--accent); }
+.wk-ladder-n { text-align: right; font-variant-numeric: tabular-nums; }
+
 .chart-miss { margin: 4px 0 6px; }
 .grid13.mini { margin-top: 4px; }
 .grid13.mini span { aspect-ratio: 1; background: var(--surface); color: var(--ink-3); display: grid; place-items: center; min-width: 0; font-size: clamp(5px, 1.9vw, 8px); font-weight: 700; letter-spacing: -0.06em; overflow: hidden; }
@@ -442,6 +451,8 @@ textarea.input { resize: vertical; font-family: inherit; color: inherit; line-he
 .pm-leave { white-space: nowrap; padding: 8px 8px; font-size: 14px; }
 
 .pt-wrap { position: relative; width: 100%; aspect-ratio: 0.98; margin: 6px 0 8px; }
+.pt-skip { position: absolute; inset: 0; z-index: 5; background: transparent; border: 0; padding: 0; cursor: pointer; border-radius: 16px; -webkit-tap-highlight-color: transparent; }
+.pt-skip:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .pt-felt { position: absolute; inset: 15% 10%; border-radius: 999px; background: var(--felt); border: 3px solid var(--felt-edge); display: grid; place-items: center; text-align: center; }
 .pt-center { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .pt-board { display: flex; justify-content: center; min-height: 44px; align-items: center; }

@@ -117,7 +117,9 @@ export type WorkingVisual =
   /** The final pot as one bar: YOUR call first (accent), the others after it, with a 0–100% ruler. `pct` = mine ÷ total, rounded. Amounts in bb. */
   | { kind: 'slice'; mine: number; others: { label: string; bb: number }[]; pct: number }
   /** "Play it n times": one winning tile (+win) and n−1 losing tiles (−lose). Amounts in bb. */
-  | { kind: 'tiles'; n: number; win: number; lose: number };
+  | { kind: 'tiles'; n: number; win: number; lose: number }
+  /** One bar per row (e.g. share of hands raised from each seat), with yours highlighted. */
+  | { kind: 'ladder'; rows: { label: string; pct: number; mine?: boolean }[]; caption?: string };
 
 /** hero = you, about to act; acted = has acted and is still in; folded = out of the hand (this street or earlier); waiting = still to act after you. */
 export type OrderStatus = 'hero' | 'acted' | 'folded' | 'waiting';

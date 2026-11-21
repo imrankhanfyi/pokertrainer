@@ -17,8 +17,8 @@ function MiniCard({ card }: { card: Card }) {
 }
 const Back = () => <span className="pcard xs back" aria-hidden="true" />;
 
-/** The live table: six seats, hero at the bottom, clockwise in seat order. */
-export function PlayTable({ hand, level }: { hand: HandState; level: Level }) {
+/** The live table: six seats, hero at the bottom, clockwise in seat order. With `onSkip`, the whole table is a button. */
+export function PlayTable({ hand, level, onSkip }: { hand: HandState; level: Level; onSkip?: () => void }) {
   const bb = level.bb;
   const over = hand.toAct === null;
   const shown = new Set(hand.result?.shown.map((x) => x.seat) ?? []);
@@ -60,6 +60,7 @@ export function PlayTable({ hand, level }: { hand: HandState; level: Level }) {
         <span key={`b${i}`} className="pt-bet" style={at(i, 24, 22)} aria-hidden="true">{fmtBB(p.streetIn, bb)}</span>
       ) : null))}
       <div className="pt-dealer" style={at(hand.button, 29, 28, 24)} aria-hidden="true">D</div>
+      {onSkip && <button className="pt-skip" onClick={onSkip} aria-label="Skip ahead to the next card" />}
     </div>
   );
 }

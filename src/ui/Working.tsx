@@ -62,6 +62,22 @@ function BarsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'bars' }> }) {
   );
 }
 
+function LadderVisual({ v }: { v: Extract<WorkingVisual, { kind: 'ladder' }> }) {
+  const max = Math.max(...v.rows.map((r) => r.pct), 1);
+  return (
+    <div className="wk-visual wk-ladder" role="img" aria-label={`${v.caption ? `${v.caption}: ` : ''}${v.rows.map((r) => `${r.label} ${r.pct}%${r.mine ? ' (you)' : ''}`).join(', ')}`}>
+      {v.caption && <div className="wk-ladder-cap">{v.caption}</div>}
+      {v.rows.map((r) => (
+        <div className={`wk-ladder-row${r.mine ? ' mine' : ''}`} key={r.label}>
+          <span className="wk-ladder-label">{r.label}</span>
+          <span className="wk-ladder-track"><span className="wk-ladder-fill" style={{ width: `${(r.pct / max) * 100}%` }} /></span>
+          <span className="wk-ladder-n">{r.pct}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SliceVisual({ v }: { v: Extract<WorkingVisual, { kind: 'slice' }> }) {
   const total = v.mine + v.others.reduce((s, p) => s + p.bb, 0) || 1;
   const minePct = (v.mine / total) * 100;
@@ -113,6 +129,7 @@ export function WorkingVisualView({ v }: { v: WorkingVisual }) {
     case 'bars': return <BarsVisual v={v} />;
     case 'slice': return <SliceVisual v={v} />;
     case 'tiles': return <TilesVisual v={v} />;
+    case 'ladder': return <LadderVisual v={v} />;
   }
 }
 

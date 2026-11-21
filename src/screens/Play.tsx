@@ -118,13 +118,13 @@ function TableView({ table }: { table: NonNullable<ReturnType<typeof useApp>['st
         }
       />
       <div className="tiny pm-blinds">Blinds {money(level.sb, level.unit)}/{money(level.bb, level.unit)} · hand {table.handNo + (t.finished ? 0 : 1)}</div>
-      {hand && <PlayTable hand={hand} level={level} />}
+      {hand && <PlayTable hand={hand} level={level} onSkip={t.canSkip ? t.skip : undefined} />}
       <div className="pm-log" ref={logRef} aria-live="polite" aria-label="Hand log">
         {t.log.length === 0 ? <div>Cards are dealt.</div> : t.log.map((l, i) => <div key={i}>{l}</div>)}
       </div>
       {hand && t.finished && <ResultBanner hand={hand} level={level} t={t} />}
       {hand && t.legal && <ActionBar key={hand.log.length} hand={hand} legal={t.legal} level={level} onAct={t.act} />}
-      {hand && !t.finished && !t.legal && <div className="pm-wait tiny">{hand.players[hand.toAct!]?.name} is thinking…</div>}
+      {hand && !t.finished && !t.legal && <div className="pm-wait tiny">{hand.players[hand.toAct!]?.name} is thinking…{t.canSkip ? ' Tap the table to skip to the next card.' : ' Skipping ahead…'}</div>}
       <CoachPanel analysis={t.analysis} decisions={t.decisions} blind={state.settings.playBlind} finished={t.finished} />
     </div>
   );
@@ -265,6 +265,9 @@ function DecisionBody({ d }: { d: Decision }) {
   return (
     <div className="pm-decision">
       <div className={`pm-headline ${grade.verdict}`}><strong>{grade.headline}</strong><div className="small"><Rich text={grade.why} /></div></div>
+      {analysis.chart && (
+        <ChartAfterMiss chart={{ format: 'home6', situation: analysis.chart.situation, pos: analysis.chart.pos, hand: d.hand }} />
+      )}
       {grade.size && <div className={`pm-size-note ${grade.size.verdict}`}><span className="pm-chip">{VERDICT_CHIP[grade.size.verdict]}</span> <Rich text={grade.size.text} /></div>}
       <h4>How the expert thinks</h4>
       <Steps steps={analysis.think} />
@@ -273,9 +276,6 @@ function DecisionBody({ d }: { d: Decision }) {
         {analysis.options.map((o, i) => <OptionRow key={i} o={o} chosen={i === chosenIndex(analysis.options, action)} />)}
       </ul>
       <ExplainMore d={d} />
-      {analysis.chart && grade.verdict !== 'good' && (
-        <ChartAfterMiss chart={{ format: 'home6', situation: analysis.chart.situation, pos: analysis.chart.pos, hand: d.hand }} />
-      )}
       <details className="pm-read">
         <summary>What I saw before acting</summary>
         <Steps steps={analysis.read} />
