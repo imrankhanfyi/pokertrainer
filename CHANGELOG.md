@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-21 (later) – Play mode: less text, flatter table
+The user found the coach "still too text-heavy overall" and asked for a flatter, oval table.
+- **Brief by default.** Each coach step has a `brief` (a few words) shown with its picture; the full text sits behind "Full reasoning" (after acting) or "More detail" (before). Average words shown, 8 panels per kind (scratch probe): preflop 44→23 before acting and 117→58 after; bet-or-check 57→23 and 149→65; facing a bet 110→42 and 93→52.
+- **Pictures carry the numbers.** The need/have bars now show their numbers ("need 29%", "have 9%") and sit under the verdict when facing a bet. What a bettor likely holds is a bar chart (strong / pair / draws / nothing).
+- **Options.** One wrapped row of coloured chips; in bet-or-check spots, one bar per choice showing roughly what it's worth, which replaces the bullet list of sizes.
+- **One size per card.** The bet-or-check reason and its picture use the size you bet (or the expert's pick if you checked), not three different sizes. When a nearby size shows slightly more, the card says why the steady size is still the pick.
+- Repeats removed: the headline inside a collapsed decision, "It's a close one…", the circled step numbers after acting, and long "good size" notes.
+- **Table.** Aspect ratio 0.98 → 1.5 (229px tall at 375px, was about 350px). Seats are two lines (cards; name and stack, with chips-in-front as "Raise 3bb"), the dealer button sits on the seat, and your money moved to the line above the table. The layout check now fails if seats, board or pot overlap, and plays on until a 5-card board has been checked.
+
 ## 2026-11-21 – Play mode: plainer preflop coaching, skip ahead
 After the user's first hands (`play-mode` branch, not merged):
 - **Preflop wording.** The chart lookup ("The Under the gun chart, folded to you: fold with…") is replaced by a coach's sentence read off the chart for hands like yours: "Folded to me under the gun, I raise pairs from sixes up and fold the rest. My threes are below that, so I fold." The reasons follow (`src/engine/play/preflopWhy.ts`): the seat (with a new `ladder` picture of how many hands each seat raises), the raise or limpers in front of you, and what your kind of hand needs to win (set tiles for small pairs). Each reason is chosen by the chart's action, so it can't argue for a different play. The chart's situation notes are no longer appended (the big-blind note said "defend with suited hands" next to "fold king-six suited").

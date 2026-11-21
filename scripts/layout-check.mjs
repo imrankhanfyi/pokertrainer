@@ -76,6 +76,26 @@ async function smallTargets(page) {
 
 const browser = await webkit.launch();
 let failures = 0;
+/** Play table: pairs of seats / board / pot whose boxes overlap (they're all positioned by %). */
+async function tableOverlaps(page) {
+  return page.evaluate(() => {
+    const els = [...document.querySelectorAll('.pt-seat, .pt-board, .pt-pot')];
+    const name = (e) => (e.classList.contains('pt-seat') ? `seat:${e.querySelector('.pt-name b')?.textContent}` : e.className);
+    const r = els.map((e) => e.getBoundingClientRect());
+    const wrap = document.querySelector('.pt-wrap')?.getBoundingClientRect();
+    const out = [];
+    for (let i = 0; i < r.length; i++) {
+      if (wrap && (r[i].top < wrap.top - 8 || r[i].bottom > wrap.bottom + 8)) out.push(`${name(els[i])} outside the table`);
+      for (let j = i + 1; j < r.length; j++) {
+        const a = r[i], b = r[j];
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${name(els[i])} × ${name(els[j])}`);
+      }
+    }
+    return out;
+  });
+}
+let tableHeight = 0;
+let riverChecked = 0;
 let totalSkips = 0;
 const smallReport = new Map();
 
@@ -169,6 +189,9 @@ for (const scheme of ['light', 'dark']) {
         await page.locator('.pm-facts').waitFor();
         const tap = await smallTargets(page);
         for (const t of tap) smallReport.set(`play-table: ${t.replace(/\d+x\d+$/, '')}`, t);
+        const ov = await tableOverlaps(page);
+        if (ov.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps: ${ov.join(', ')}`); }
+        if (size.name === 'se') tableHeight = Math.round((await page.locator('.pt-wrap').boundingBox()).height);
         await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-read.png`, fullPage: true });
         await heroTurn.click();
         acted = true;
@@ -211,6 +234,23 @@ for (const scheme of ['light', 'dark']) {
         await page.waitForTimeout(200);
       }
       if (!(await handOver.first().isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
+      // Play on (calling everything) until a hand ends with five board cards, checking the table each time.
+      for (let h = 0; h < 8; h++) {
+        const ov = await tableOverlaps(page);
+        if (ov.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps at hand end: ${ov.join(', ')}`); break; }
+        if ((await page.locator('.pt-board .pcard').count()) === 5) { riverChecked++; break; }
+        const nh = page.getByRole('button', { name: 'Next hand' });
+        if (!(await nh.isVisible())) break;
+        await nh.click();
+        for (let i = 0; i < 300; i++) {
+          if (await nh.isVisible()) break;
+          const ov2 = await tableOverlaps(page);
+          if (ov2.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps mid-hand: ${ov2.join(', ')}`); break; }
+          if (await heroTurn.isVisible()) await heroTurn.click();
+          else if (await skip.isVisible()) await skip.click();
+          await page.waitForTimeout(150);
+        }
+      }
       totalSkips += skips;
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-result.png`, fullPage: true });
       const rw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -230,5 +270,6 @@ await new Promise((r) => server.httpServer.close(r));
 console.log(`\nUndersized tap targets (<44px), excluding chart cells, inline glossary words and row-wrapped switches:`);
 console.log(smallReport.size ? [...smallReport.values()].map((s) => '  ' + s).join('\n') : '  none');
 console.log(`Play skip-ahead taps that advanced: ${totalSkips}`);
+console.log(`Play table height at 375px: ${tableHeight}px; hands checked with a full 5-card board: ${riverChecked} of 6 runs`);
 console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/390/430px in light and dark; drill → feedback → Explain more works; Play: read → verdict → Explain more → hand result');
 process.exit(failures ? 1 : 0);

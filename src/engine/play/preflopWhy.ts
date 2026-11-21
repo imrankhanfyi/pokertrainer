@@ -132,7 +132,6 @@ export function preflopWhy(x: PreflopWhyInput): { why: string; steps: WorkingSte
         : `${me} ${is} in ${parts.length > 1 ? `the ${verb} group` : 'that group'}, so I ${verb}.`;
     why = `${lead}, I ${list}. ${placed}`;
   }
-  if (x.close.length) why += ` It's a close one – ${x.close.map((a) => verbOf(a, x.free)).join(' or ')} is nearly as good.`;
 
   // ---- reasons
   const steps: WorkingStep[] = [];
@@ -158,61 +157,78 @@ function spotStep(x: PreflopWhyInput, chart: Chart): WorkingStep {
       : x.pos === 'SB'
         ? `**The seat:** only the big blind is left to act, but I'll act first on every later street, which makes every hand harder to play. So I raise a fair number of hands, but fewer than the button.`
         : `**The seat:** ${n} player${n === 1 ? '' : 's'} still act after me. Each one could wake up with a better hand, and most of them will act after me on every later street. The more players behind me, the fewer hands I raise.`;
-    return { text, visual: { kind: 'ladder', rows, caption: 'Share of hands an expert raises, folded to them, by seat' } };
+    const brief = x.pos === 'BTN' ? 'Last to act after the flop – the seat that plays the most hands.'
+      : x.pos === 'SB' ? 'Only the big blind left, but I act first after the flop.'
+        : `${n} player${n === 1 ? '' : 's'} act after me – the more behind, the fewer hands I raise.`;
+    return { text, brief, visual: { kind: 'ladder', rows, caption: 'Hands raised from each seat' } };
   }
   if (x.situation === 'raise') {
     const share = chartShare(chart, 'play');
     return {
+      brief: x.pos === 'BB' ? `1bb already in, so calling is cheap – I play ${pct(share)} of hands here.` : `A raise usually means a good hand – I play only ${pct(share)} of hands here.`,
       text: x.pos === 'BB'
         ? `**The raise:** a raise usually means a good hand. I already have 1bb in, so calling is cheaper for me than for anyone else – that's why I play ${pct(share)} of hands here. But I'll act first on every later street, so the hands I keep need to hit the flop well and not be beaten by the same hand with a bigger card.`
         : `**The raise:** a raise usually means a good hand, and players in home games rarely raise with junk. To call I need a hand that's often ahead of theirs or can hit something big. That's only about ${pct(share)} of hands from here.`,
     };
   }
-  if (x.free) return { text: `**The price:** nobody raised, so I can see the flop for free. Raising only makes sense with a hand that's ahead of the limpers.` };
-  return { text: `**The limpers:** players who just call usually hold middling hands. Strong hands raise to make them pay; hands that can hit something big can call cheaply; the rest fold.` };
+  if (x.free) return { brief: 'Free flop – raise only with hands ahead of the limpers.', text: `**The price:** nobody raised, so I can see the flop for free. Raising only makes sense with a hand that's ahead of the limpers.` };
+  return { brief: 'Limpers hold middling hands: raise strong ones, call ones that hit big, fold the rest.', text: `**The limpers:** players who just call usually hold middling hands. Strong hands raise to make them pay; hands that can hit something big can call cheaply; the rest fold.` };
 }
 
-/** What this kind of hand needs to win – the sentence is picked to agree with the action. */
+/** What this kind of hand needs to win – the sentence is picked to agree with the action. [brief, full] */
 function handStep(x: PreflopWhyInput): WorkingStep | null {
   const k = kindOf(x.hc);
   const a = x.action;
   const top = name(x.hc[0] as Rank);
   const suited = x.hc[2] === 's';
-  const t = (s: string) => `**My hand:** ${s}`;
+  const step = ([brief, full]: [string, string], visual?: WorkingStep['visual']): WorkingStep => ({ brief, text: `**My hand:** ${full}`, ...(visual ? { visual } : {}) });
+  const pick = (fold: [string, string], call: [string, string], raise: [string, string]) => (a === 'fold' ? fold : a === 'call' ? call : raise);
   switch (k) {
     case 'smallpair': {
       const base = 'A small pair wins a big pot mostly by making three of a kind (a set) – about 1 flop in 8. The other 7 times there are usually bigger cards on the board and I\'m guessing.';
-      const tail = a === 'fold' ? ' From here that doesn\'t happen often enough to pay for it.'
-        : a === 'call' ? ' A cheap call is worth it, because when I hit, I can win a big pot from their good hand.'
-          : ' But with fewer players left, an unimproved pair is often already the best hand, so I raise.';
-      return { text: t(base + tail), visual: { kind: 'tiles', n: 8, win: 1, lose: 7 } };
+      return step(pick(
+        ['Small pairs need a set to win big: about 1 flop in 8. Not enough from here.', `${base} From here that doesn't happen often enough to pay for it.`],
+        ['A set comes about 1 flop in 8 – and pays big. Worth a cheap call.', `${base} A cheap call is worth it, because when I hit, I can win a big pot from their good hand.`],
+        ['Few players left, so the pair is often best already.', `${base} But with fewer players left, an unimproved pair is often already the best hand, so I raise.`],
+      ), { kind: 'tiles', n: 8, win: 1, lose: 7 });
     }
     case 'bigpair':
-      return { text: t(a === 'raise' ? 'a big pair is ahead of almost every hand before the flop. I want more chips in the pot while I\'m ahead.' : a === 'call' ? 'a good pair, but against a raise it can run into a bigger pair or ace-king. Calling keeps the pot smaller.' : 'a good pair, but this action says it\'s behind more often than not.') };
+      return step(pick(
+        ['Good pair, but behind the hands that act like this.', 'a good pair, but this action says it\'s behind more often than not.'],
+        ['Good pair, but a raiser may hold a bigger one or ace-king.', 'a good pair, but against a raise it can run into a bigger pair or ace-king. Calling keeps the pot smaller.'],
+        ['A big pair is ahead of almost everything – build the pot.', 'a big pair is ahead of almost every hand before the flop. I want more chips in the pot while I\'m ahead.'],
+      ));
     case 'acex':
-      return { text: t(a === 'fold'
-        ? `when I pair my ace, anyone else holding an ace usually has a bigger kicker. I'd win small pots and lose big ones.`
-        : a === 'call'
-          ? (suited ? 'an ace with a small kicker. Pairing it isn\'t worth much, but being suited it can make the best possible flush – worth a cheap look.' : 'an ace with a small kicker – worth seeing a flop at this price, but careful if I only pair the ace.')
-          : 'with fewer players left, an ace is often the best hand already, and when someone calls I can still make top pair or a flush.') };
+      return step(pick(
+        ['If I pair my ace, their ace usually has a bigger kicker.', 'when I pair my ace, anyone else holding an ace usually has a bigger kicker. I\'d win small pots and lose big ones.'],
+        suited ? ['Can make the best flush – worth a cheap look.', 'an ace with a small kicker. Pairing it isn\'t worth much, but being suited it can make the best possible flush – worth a cheap look.']
+          : ['Cheap enough to see a flop; careful with just a pair of aces.', 'an ace with a small kicker – worth seeing a flop at this price, but careful if I only pair the ace.'],
+        ['Few players left, so an ace is often best already.', 'with fewer players left, an ace is often the best hand already, and when someone calls I can still make top pair or a flush.'],
+      ));
     case 'broadway':
-      return { text: t(a === 'fold'
-        ? (x.situation === 'raise' ? 'two high cards, but raisers often hold better ones (ace-king, king-queen, big pairs). When I pair, my kicker is often second best.' : 'two high cards, but with this many players to act, someone often holds bigger ones.')
-        : a === 'call' ? 'two high cards – when one pairs it\'s usually top pair. Good enough to see a flop, not strong enough to re-raise.'
-          : 'two high cards – when one pairs it\'s usually top pair with a good kicker. That\'s a strong hand from here.') };
+      return step(pick(
+        x.situation === 'raise' ? ['Raisers often hold bigger cards – my pair would be second best.', 'two high cards, but raisers often hold better ones (ace-king, king-queen, big pairs). When I pair, my kicker is often second best.']
+          : ['With this many players left, someone often holds bigger cards.', 'two high cards, but with this many players to act, someone often holds bigger ones.'],
+        ['Makes top pair often – good for a call, not a re-raise.', 'two high cards – when one pairs it\'s usually top pair. Good enough to see a flop, not strong enough to re-raise.'],
+        ['Two high cards: top pair, good kicker when it hits.', 'two high cards – when one pairs it\'s usually top pair with a good kicker. That\'s a strong hand from here.'],
+      ));
     case 'suitedconn':
-      return { text: t(a === 'fold'
-        ? 'suited and close together: it rarely makes top pair but can make straights and flushes. Those need a cheap flop and a good seat – not this spot.'
-        : a === 'call' ? 'suited and close together: it rarely makes top pair, but it makes straights and flushes – hidden hands that win big pots. A cheap call gives it that chance.'
-          : 'suited and close together. Raising often wins the blinds straight away, and when called it can make straights and flushes.') };
+      return step(pick(
+        ['Needs a cheap flop and a good seat – not this spot.', 'suited and close together: it rarely makes top pair but can make straights and flushes. Those need a cheap flop and a good seat – not this spot.'],
+        ['Straights and flushes win big pots – cheap enough to try.', 'suited and close together: it rarely makes top pair, but it makes straights and flushes – hidden hands that win big pots. A cheap call gives it that chance.'],
+        ['Wins the blinds often, and plays well when called.', 'suited and close together. Raising often wins the blinds straight away, and when called it can make straights and flushes.'],
+      ));
     case 'weakhigh':
-      return { text: t(a === 'fold'
-        ? `when I pair my ${top}, anyone else with a ${top} usually has a bigger kicker. I'd win small pots and lose big ones${suited ? ' – being suited doesn\'t make up for that from here' : ''}.`
-        : a === 'call' ? `a ${top} with a middling kicker. ${suited ? 'Suited adds flush chances, so it\'s worth seeing the flop at this price' : 'Worth seeing the flop at this price'} – but careful if I only make one pair.`
-          : `with few players left, a ${top} is often the best hand, and they'll fold often enough to make raising pay.`) };
+      return step(pick(
+        [`If I pair my ${top}, their ${top} usually has a bigger kicker.`, `when I pair my ${top}, anyone else with a ${top} usually has a bigger kicker. I'd win small pots and lose big ones${suited ? ' – being suited doesn\'t make up for that from here' : ''}.`],
+        ['Cheap enough to see a flop; careful with just one pair.', `a ${top} with a middling kicker. ${suited ? 'Suited adds flush chances, so it\'s worth seeing the flop at this price' : 'Worth seeing the flop at this price'} – but careful if I only make one pair.`],
+        [`Few players left, so a ${top} is often best already.`, `with few players left, a ${top} is often the best hand, and they'll fold often enough to make raising pay.`],
+      ));
     case 'junk':
-      return { text: t(a === 'fold' ? (suited ? 'small cards that don\'t connect well – even suited, it rarely makes a strong hand.' : 'unsuited, with no big card – it rarely makes a strong hand, and a pair with these cards is seldom the best one.')
-        : a === 'call' ? 'weak, but checking is free – I see the flop and give up if I miss.'
-          : 'weak cards, but only the blinds are left and they fold a lot. Raising wins the pot straight away often enough by itself.') };
+      return step(pick(
+        ['Rarely makes a strong hand.', suited ? 'small cards that don\'t connect well – even suited, it rarely makes a strong hand.' : 'unsuited, with no big card – it rarely makes a strong hand, and a pair with these cards is seldom the best one.'],
+        ['Free to see the flop – give up if I miss.', 'weak, but checking is free – I see the flop and give up if I miss.'],
+        ['Only the blinds left, and they fold a lot.', 'weak cards, but only the blinds are left and they fold a lot. Raising wins the pot straight away often enough by itself.'],
+      ));
   }
 }

@@ -62,6 +62,7 @@ A throwaway probe graded about 12 draw-call spots and 10 preflop sizing spots. T
   - The chart shows after every preflop decision.
   - Tapping the table skips ahead to the next card.
 - **Not changed:** the verdicts themselves, and the postflop wording beyond removing the duplicate.
+- **Second round (same day):** "still too text-heavy overall", and make the table a flatter oval. Coach steps now have a short `brief` shown with the picture, with the full text behind "Full reasoning". Options are one chip row, or bars of rough worth in bet-or-check spots. The table is 1.5:1 with two-line seats. Details in `CHANGELOG.md`.
 
 ## Possible next steps
 - "Explain more" (AI) on a coach card, passing the analysis facts.

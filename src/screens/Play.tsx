@@ -117,7 +117,7 @@ function TableView({ table }: { table: NonNullable<ReturnType<typeof useApp>['st
           </button>
         }
       />
-      <div className="tiny pm-blinds">Blinds {money(level.sb, level.unit)}/{money(level.bb, level.unit)} · hand {table.handNo + (t.finished ? 0 : 1)}</div>
+      <div className="tiny pm-blinds">Blinds {money(level.sb, level.unit)}/{money(level.bb, level.unit)} · hand {table.handNo + (t.finished ? 0 : 1)}{hand && <> · you have {money(hand.players[0].stack, level.unit)}</>}</div>
       {hand && <PlayTable hand={hand} level={level} onSkip={t.canSkip ? t.skip : undefined} />}
       <div className="pm-log" ref={logRef} aria-live="polite" aria-label="Hand log">
         {t.log.length === 0 ? <div>Cards are dealt.</div> : t.log.map((l, i) => <div key={i}>{l}</div>)}
@@ -125,7 +125,7 @@ function TableView({ table }: { table: NonNullable<ReturnType<typeof useApp>['st
       {hand && t.finished && <ResultBanner hand={hand} level={level} t={t} />}
       {hand && t.legal && <ActionBar key={hand.log.length} hand={hand} legal={t.legal} level={level} onAct={t.act} />}
       {hand && !t.finished && !t.legal && <div className="pm-wait tiny">{hand.players[hand.toAct!]?.name} is thinking…{t.canSkip ? ' Tap the table to skip to the next card.' : ' Skipping ahead…'}</div>}
-      <CoachPanel analysis={t.analysis} decisions={t.decisions} blind={state.settings.playBlind} finished={t.finished} />
+      <CoachPanel analysis={t.analysis} decisions={t.decisions} blind={state.settings.playBlind} finished={t.finished} bb={level.bb} />
     </div>
   );
 }
@@ -236,13 +236,19 @@ function ActionBar({ hand, legal, level, onAct }: { hand: HandState; legal: Lega
 }
 
 // ------------------------------------------------------------------ coach
-function Steps({ steps }: { steps: WorkingStep[] }) {
+/**
+ * Brief view (default): each step's `brief` with its picture. Steps without a brief are left
+ * for the full view. Full view: every step's whole text (pictures optional, to avoid repeats).
+ */
+function Steps({ steps, full, pictures = true }: { steps: WorkingStep[]; full?: boolean; pictures?: boolean }) {
+  const shown = full ? steps : steps.filter((st) => st.brief);
+  if (!shown.length) return null;
   return (
-    <div className="pm-steps">
-      {steps.map((st, i) => (
+    <div className={`pm-steps${full ? '' : ' brief'}`}>
+      {shown.map((st, i) => (
         <div className="pm-step" key={i}>
-          <div><Rich text={st.text} /></div>
-          {st.visual && <div className="wk-visual"><WorkingVisualView v={st.visual} /></div>}
+          <div><Rich text={full ? st.text : st.brief!} /></div>
+          {st.visual && pictures && <div className="wk-visual"><WorkingVisualView v={st.visual} /></div>}
         </div>
       ))}
     </div>
@@ -250,35 +256,64 @@ function Steps({ steps }: { steps: WorkingStep[] }) {
 }
 
 const VERDICT_CHIP: Record<Verdict, string> = { good: '✓ good', ok: '~ fine', mistake: '✗ mistake' };
+const VERDICT_MARK: Record<Verdict, string> = { good: '✓', ok: '~', mistake: '✗' };
+const VERDICT_WORD: Record<Verdict, string> = { good: 'good', ok: 'fine', mistake: 'mistake' };
 
-function OptionRow({ o, chosen }: { o: CoachOption; chosen: boolean }) {
+/**
+ * Your options. With values (bet or check): one bar per option, coloured by verdict.
+ * Otherwise a single wrapped row of chips. Your choice is outlined.
+ */
+function Options({ opts, chosen, bb }: { opts: CoachOption[]; chosen: number; bb: number }) {
+  if (opts.every((o) => o.worth != null)) {
+    const max = Math.max(...opts.map((o) => o.worth!), 1e-9);
+    return (
+      <div className="pm-worth" role="list" aria-label="Your options, with roughly what each is worth">
+        <div className="tiny muted">Roughly what each choice is worth (this street only)</div>
+        {opts.map((o, i) => (
+          <div role="listitem" key={i} className={`pm-worth-row ${o.verdict}${i === chosen ? ' you' : ''}`} aria-label={`${o.label}: ${VERDICT_WORD[o.verdict]}, about ${fmtBB(o.worth!, bb)}${i === chosen ? ', your choice' : ''}`}>
+            <span className="pm-worth-label"><span className="pm-mark">{VERDICT_MARK[o.verdict]}</span> {o.label}{i === chosen && <b className="pm-you"> · you</b>}</span>
+            <span className="pm-worth-track"><span className="pm-worth-fill" style={{ width: `${Math.max(0, (o.worth! / max) * 100)}%` }} /></span>
+            <span className="pm-worth-n">{o.worth! >= 0 ? '+' : '−'}{fmtBB(Math.abs(o.worth!), bb)}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
-    <li className={`pm-opt ${o.verdict}`}>
-      <span className="pm-chip">{VERDICT_CHIP[o.verdict]}</span>
-      <span><strong>{o.label}</strong>{chosen && <span className="pm-you"> · you</span>}<br /><span className="small muted"><Rich text={o.why} /></span></span>
-    </li>
+    <ul className="pm-chips" aria-label="Your options">
+      {opts.map((o, i) => (
+        <li key={i} className={`pm-opt-chip ${o.verdict}${i === chosen ? ' you' : ''}`} aria-label={`${o.label}: ${VERDICT_WORD[o.verdict]}${i === chosen ? ', your choice' : ''}`}>
+          <span className="pm-mark" aria-hidden="true">{VERDICT_MARK[o.verdict]}</span> {o.label}{i === chosen && <b className="pm-you"> · you</b>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
-function DecisionBody({ d }: { d: Decision }) {
+function DecisionBody({ d, bb, collapsed }: { d: Decision; bb: number; collapsed?: boolean }) {
   const { grade, analysis, action } = d;
+  const sizeLine = grade.size ? (grade.size.brief ?? grade.size.text) : '';
   return (
     <div className="pm-decision">
-      <div className={`pm-headline ${grade.verdict}`}><strong>{grade.headline}</strong><div className="small"><Rich text={grade.why} /></div></div>
+      <div className={`pm-headline ${grade.verdict}`}>
+        {!collapsed && <strong>{grade.headline}</strong>}
+        <div className="small"><Rich text={grade.why} /></div>
+      </div>
+      {grade.visual && <div className="wk-visual pm-grade-visual"><WorkingVisualView v={grade.visual} /></div>}
+      {grade.size && sizeLine && <div className={`pm-size-note ${grade.size.verdict}`}><span className="pm-chip">{VERDICT_CHIP[grade.size.verdict]}</span> <Rich text={sizeLine} /></div>}
       {analysis.chart && (
         <ChartAfterMiss chart={{ format: 'home6', situation: analysis.chart.situation, pos: analysis.chart.pos, hand: d.hand }} />
       )}
-      {grade.size && <div className={`pm-size-note ${grade.size.verdict}`}><span className="pm-chip">{VERDICT_CHIP[grade.size.verdict]}</span> <Rich text={grade.size.text} /></div>}
-      <h4>How the expert thinks</h4>
       <Steps steps={analysis.think} />
-      <h4>Your options</h4>
-      <ul className="pm-opts">
-        {analysis.options.map((o, i) => <OptionRow key={i} o={o} chosen={i === chosenIndex(analysis.options, action)} />)}
-      </ul>
+      <Options opts={analysis.options} chosen={chosenIndex(analysis.options, action)} bb={bb} />
       <ExplainMore d={d} />
       <details className="pm-read">
-        <summary>What I saw before acting</summary>
-        <Steps steps={analysis.read} />
+        <summary>Full reasoning</summary>
+        <h4>What I saw before acting</h4>
+        <Steps steps={analysis.read} full />
+        <h4>How I decided</h4>
+        <Steps steps={analysis.think} full pictures={false} />
+        {grade.size && grade.size.text !== sizeLine && <p className="small"><Rich text={`**Size:** ${grade.size.text}`} /></p>}
       </details>
     </div>
   );
@@ -314,16 +349,16 @@ function ExplainMore({ d }: { d: Decision }) {
 
 const streetName = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-function CollapsedDecision({ d, open }: { d: Decision; open?: boolean }) {
+function CollapsedDecision({ d, open, bb }: { d: Decision; open?: boolean; bb: number }) {
   return (
     <details className="pm-old" open={open}>
       <summary><span className={`pm-dot ${d.grade.verdict}`} aria-hidden="true" />{streetName(d.analysis.street)}: {d.grade.headline}</summary>
-      <DecisionBody d={d} />
+      <DecisionBody d={d} bb={bb} collapsed />
     </details>
   );
 }
 
-function CoachPanel({ analysis, decisions, blind, finished }: { analysis: Analysis | null; decisions: Decision[]; blind: boolean; finished: boolean }) {
+function CoachPanel({ analysis, decisions, blind, finished, bb }: { analysis: Analysis | null; decisions: Decision[]; blind: boolean; finished: boolean; bb: number }) {
   let body: React.ReactNode;
   if (blind) {
     body = !finished
@@ -333,7 +368,7 @@ function CoachPanel({ analysis, decisions, blind, finished }: { analysis: Analys
         : decisions.map((d, i) => (
           <div key={i} className="pm-blind-item">
             <div className="tiny">Decision {i + 1} · {streetName(d.analysis.street)}</div>
-            <DecisionBody d={d} />
+            <DecisionBody d={d} bb={bb} />
           </div>
         ));
   } else {
@@ -346,13 +381,17 @@ function CoachPanel({ analysis, decisions, blind, finished }: { analysis: Analys
             <h3>{analysis.title}</h3>
             <div className="tiny">What an expert notices first</div>
             <Steps steps={analysis.read} />
+            <details className="pm-read">
+              <summary>More detail</summary>
+              <Steps steps={analysis.read} full pictures={false} />
+            </details>
           </div>
         ) : newest ? (
-          <DecisionBody d={newest} />
+          <DecisionBody d={newest} bb={bb} />
         ) : (
           <p className="muted">The coach shows its thinking when it’s your turn.</p>
         )}
-        {older.length > 0 && <div className="pm-older">{[...older].reverse().map((d, i) => <CollapsedDecision key={`${d.state.handNo}-${d.state.log.length}`} d={d} open={i === 0 && !!analysis} />)}</div>}
+        {older.length > 0 && <div className="pm-older">{[...older].reverse().map((d, i) => <CollapsedDecision key={`${d.state.handNo}-${d.state.log.length}`} d={d} bb={bb} open={i === 0 && !!analysis} />)}</div>}
       </>
     );
   }

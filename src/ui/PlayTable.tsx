@@ -17,20 +17,34 @@ function MiniCard({ card }: { card: Card }) {
 }
 const Back = () => <span className="pcard xs back" aria-hidden="true" />;
 
-/** The live table: six seats, hero at the bottom, clockwise in seat order. With `onSkip`, the whole table is a button. */
+/**
+ * The live table: a wide oval, six seats, hero at the bottom, clockwise in seat order.
+ * Each seat carries its own chips-in-front ("Raise 3bb") and the dealer button, so nothing
+ * floats on the felt except the board and the pot. With `onSkip`, the whole table is a button.
+ */
 export function PlayTable({ hand, level, onSkip }: { hand: HandState; level: Level; onSkip?: () => void }) {
   const bb = level.bb;
   const over = hand.toAct === null;
   const shown = new Set(hand.result?.shown.map((x) => x.seat) ?? []);
-  const at = (i: number, rx: number, ry: number, off = 0) => {
-    const a = ((90 + i * 60 + off) * Math.PI) / 180;
-    return { left: `${50 + rx * Math.cos(a)}%`, top: `${50 + ry * Math.sin(a)}%` };
+  const at = (i: number) => {
+    const a = ((90 + i * 60) * Math.PI) / 180;
+    return { left: `${50 + 40 * Math.cos(a)}%`, top: `${50 + 36 * Math.sin(a)}%` };
   };
-  const lastTag = (seat: number) => {
-    const e = [...hand.log].reverse().find((x) => x.seat === seat && x.kind !== 'post' && x.street === hand.street);
-    return e ? actionTag(e, bb) : '';
+  /** What's in front of a seat on this street: its last action plus the chips it has put in. */
+  const tagFor = (seat: number) => {
+    const p = hand.players[seat];
+    if (p.folded) return 'Folded';
+    const e = [...hand.log].reverse().find((x) => x.seat === seat && x.street === hand.street);
+    const amt = p.streetIn > 0 ? seatBB(p.streetIn) : '';
+    if (!e) return '';
+    if (e.kind === 'post') return amt ? `Blind ${amt}` : '';
+    if (e.allIn && e.kind !== 'check') return `All-in${amt ? ` ${amt}` : ''}`;
+    if (e.kind === 'call') return `Call${amt ? ` ${amt}` : ''}`;
+    return e.kind === 'bet' || e.kind === 'raise' ? `${e.kind === 'bet' ? 'Bet' : 'Raise'} ${seatBB(e.to)}` : actionTag(e, bb);
   };
   const pot = potTotal(hand);
+  /** Seat labels are narrow: whole bb from 10bb up ("66bb"); the log keeps exact amounts. */
+  const seatBB = (chips: number) => (chips >= 10 * bb ? `${Math.round(chips / bb)}bb` : fmtBB(chips, bb));
   const summary = hand.players.map((p) => `${p.isHero ? 'You' : p.name}: ${fmtBB(p.stack, bb)}${p.folded ? ', folded' : ''}`).join('; ');
   return (
     <div className="pt-wrap" role="img" aria-label={`Table. Pot ${fmtBB(pot, bb)}. Board: ${hand.board.length ? hand.board.join(' ') : 'none yet'}. ${summary}`}>
@@ -41,25 +55,20 @@ export function PlayTable({ hand, level, onSkip }: { hand: HandState; level: Lev
         </div>
       </div>
       {hand.players.map((p, i) => {
-        const tag = p.folded ? 'Folded' : lastTag(i);
+        const tag = tagFor(i);
         const cls = ['pt-seat', p.isHero && 'hero', p.folded && 'folded', hand.toAct === i && 'turn', over && hand.result && hand.result.net[i] > 0 && 'won'].filter(Boolean).join(' ');
         const reveal = p.isHero || shown.has(i);
         return (
-          <div key={i} className={cls} style={at(i, 38, 37)} aria-hidden="true">
+          <div key={i} className={cls} style={at(i)} aria-hidden="true">
+            {hand.button === i && <span className="pt-dealer">D</span>}
             {!(p.folded && !p.isHero) && (
-              <div className="pt-hole">{reveal ? <>{<MiniCard card={p.hole[0]} />}<MiniCard card={p.hole[1]} /></> : <><Back /><Back /></>}</div>
+              <div className="pt-hole">{reveal ? <><MiniCard card={p.hole[0]} /><MiniCard card={p.hole[1]} /></> : <><Back /><Back /></>}</div>
             )}
-            <div className="pt-name">{p.isHero ? 'You' : p.name}</div>
-            <div className="pt-stack">{fmtBB(p.stack, bb)}</div>
-            <div className="pt-money">{money(p.stack, level.unit)}</div>
+            <div className="pt-name"><b>{p.isHero ? 'You' : p.name}</b> {seatBB(p.stack)}</div>
             {tag && <div className="pt-tag">{tag}</div>}
           </div>
         );
       })}
-      {hand.players.map((p, i) => (p.streetIn > 0 ? (
-        <span key={`b${i}`} className="pt-bet" style={at(i, 24, 22)} aria-hidden="true">{fmtBB(p.streetIn, bb)}</span>
-      ) : null))}
-      <div className="pt-dealer" style={at(hand.button, 29, 28, 24)} aria-hidden="true">D</div>
       {onSkip && <button className="pt-skip" onClick={onSkip} aria-label="Skip ahead to the next card" />}
     </div>
   );

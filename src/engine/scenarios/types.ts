@@ -104,6 +104,8 @@ export interface NumericSpec {
 export interface WorkingStep {
   /** One short line; may contain **bold** and [[glossary]] links (rendered with <Rich>). */
   text: string;
+  /** Play mode: the same point in a few words, shown by default with the visual (the full `text` sits behind "Full reasoning"). */
+  brief?: string;
   visual?: WorkingVisual;
 }
 
@@ -119,7 +121,7 @@ export type WorkingVisual =
   /** "Play it n times": one winning tile (+win) and n−1 losing tiles (−lose). Amounts in bb. */
   | { kind: 'tiles'; n: number; win: number; lose: number }
   /** One bar per row (e.g. share of hands raised from each seat), with yours highlighted. */
-  | { kind: 'ladder'; rows: { label: string; pct: number; mine?: boolean }[]; caption?: string };
+  | { kind: 'ladder'; rows: { label: string; pct: number; show?: string; mine?: boolean }[]; caption?: string };
 
 /** hero = you, about to act; acted = has acted and is still in; folded = out of the hand (this street or earlier); waiting = still to act after you. */
 export type OrderStatus = 'hero' | 'acted' | 'folded' | 'waiting';

@@ -65,13 +65,13 @@ function BarsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'bars' }> }) {
 function LadderVisual({ v }: { v: Extract<WorkingVisual, { kind: 'ladder' }> }) {
   const max = Math.max(...v.rows.map((r) => r.pct), 1);
   return (
-    <div className="wk-visual wk-ladder" role="img" aria-label={`${v.caption ? `${v.caption}: ` : ''}${v.rows.map((r) => `${r.label} ${r.pct}%${r.mine ? ' (you)' : ''}`).join(', ')}`}>
+    <div className="wk-visual wk-ladder" role="img" aria-label={`${v.caption ? `${v.caption}: ` : ''}${v.rows.map((r) => `${r.label} ${r.show ?? `${r.pct}%`}${r.mine ? ' (you)' : ''}`).join(', ')}`}>
       {v.caption && <div className="wk-ladder-cap">{v.caption}</div>}
       {v.rows.map((r) => (
         <div className={`wk-ladder-row${r.mine ? ' mine' : ''}`} key={r.label}>
           <span className="wk-ladder-label">{r.label}</span>
           <span className="wk-ladder-track"><span className="wk-ladder-fill" style={{ width: `${(r.pct / max) * 100}%` }} /></span>
-          <span className="wk-ladder-n">{r.pct}%</span>
+          <span className="wk-ladder-n">{r.show ?? `${r.pct}%`}</span>
         </div>
       ))}
     </div>

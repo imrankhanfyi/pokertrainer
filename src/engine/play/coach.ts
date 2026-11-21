@@ -16,7 +16,7 @@ import { evaluate, CATEGORY_NAME, Category } from '../evaluator';
 import { preflopAnswer, type PreAction } from '../preflop';
 import { SIZING, type Situation } from '../../data/ranges';
 import { POS_NAME, type ChartPos, type Pos } from '../../data/positions';
-import type { Question, WorkingStep } from '../scenarios/types';
+import type { Question, WorkingStep, WorkingVisual } from '../scenarios/types';
 import { type BotSkill, type Ctx, continueMap, ctxForDecision, policy } from './bots';
 import { type Combo, combosOf, drawInfo, hasOwnHand, topShare } from './handread';
 import { type Range, live, makeup, rangeOf } from './range';
@@ -35,12 +35,12 @@ export const LEAK_LABEL: Record<Leak, string> = {
   'bet-size': 'Bet size after the flop',
 };
 
-export interface CoachOption { id: 'fold' | 'check' | 'call' | 'raise' | 'bet'; label: string; verdict: Verdict; why: string; /** Chips, for bet/raise options. */ to?: number }
+export interface CoachOption { id: 'fold' | 'check' | 'call' | 'raise' | 'bet'; label: string; verdict: Verdict; why: string; /** Chips, for bet/raise options. */ to?: number; /** Rough value in chips (bet-or-check spots), drawn as a bar. */ worth?: number }
 /**
  * `leak` is the decision itself (play the hand? call? bet or check?). `size`, when present,
  * grades the amount separately – record it under 'preflop-size' (preflop) or 'bet-size' (after the flop).
  */
-export interface Grade { verdict: Verdict; headline: string; why: string; leak: Leak; size?: { verdict: Verdict; text: string } }
+export interface Grade { verdict: Verdict; headline: string; why: string; leak: Leak; size?: { verdict: Verdict; text: string; /** Shown by default; '' hides the note (the size is fine and the options already show it). */ brief?: string }; /** One picture under the verdict. */ visual?: WorkingVisual }
 export const sizeLeak = (street: Street): Leak => (street === 'preflop' ? 'preflop-size' : 'bet-size');
 
 export interface Analysis {
@@ -143,6 +143,18 @@ function makeupLine(r: Range, board: Card[], who: string): string {
   return `Given how ${who} has played this hand, they're holding: ${parts.join(' · ')}.`;
 }
 
+/** What a range holds right now, as bars. */
+function makeupVisual(r: Range, board: Card[]): WorkingVisual {
+  const m = makeup(r, board);
+  const rows = [
+    { label: 'Strong hands', pct: Math.round(m.strong * 100) },
+    { label: 'A pair', pct: Math.round(m.medium * 100) },
+    { label: 'Draws', pct: Math.round(m.draw * 100) },
+    { label: 'Little or nothing', pct: Math.round(m.weak * 100) },
+  ];
+  return { kind: 'ladder', rows };
+}
+
 function botName(s: HandState, seat: number) { return s.players[seat].name; }
 
 function synthCtx(base: { street: Street; board: Card[]; pos: Pos; bb: number }, potBefore: number, toCall: number, opponents: number, aggressor: boolean, betsThisStreet: number): Ctx {
@@ -204,7 +216,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
     else if (['QQ', 'AKs', 'AKo'].includes(hc)) { action = 'call'; close = ['raise']; ruleText = 'QQ and AK are strong enough to continue against a re-raise – usually by calling.'; }
     else if (['JJ', 'TT', 'AQs'].includes(hc)) { action = ratio <= 3.5 ? 'call' : 'fold'; close = [ratio <= 3.5 ? 'fold' : 'call']; ruleText = `JJ, TT and AQs are borderline against a re-raise: call a normal one (up to about 3½× your raise), fold to a big one. This one is ${r1(ratio)}×.`; }
     else { action = 'fold'; ruleText = 'Against a re-raise, home-game players almost always have QQ+ or AK. Hands below JJ/AQs are behind and fold.'; }
-    whySteps = [{ text: `**The re-raise:** a re-raise is the strongest signal before the flop. In home games it almost always means a big pair (QQ, KK, AA) or ace-king. Against those, only the very best hands are ahead – and middling pairs are mostly hoping to hit a set.` }];
+    whySteps = [{ brief: 'A re-raise usually means QQ, KK, AA or ace-king.', text: `**The re-raise:** a re-raise is the strongest signal before the flop. In home games it almost always means a big pair (QQ, KK, AA) or ace-king. Against those, only the very best hands are ahead – and middling pairs are mostly hoping to hit a set.` }];
   } else {
     const cp = pos as ChartPos;
     const chartPos: ChartPos = situation === 'raise' && cp === 'UTG' ? 'HJ' : cp;
@@ -246,36 +258,36 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
     return { allFold, eq, bbNeed, steal, share: combosCont / 1326 };
   };
 
-  const sizeGrade = (to: number): { verdict: Verdict; text: string } => {
+  const sizeGrade = (to: number): { verdict: Verdict; text: string; brief: string } => {
     const ratio = to / stdTo;
     const allIn = to >= legal.maxTo;
-    if (allIn && hero.stack + hero.streetIn <= 25 * bb) return { verdict: 'ok', text: `All-in is fine with a short stack (${B(hero.stack + hero.streetIn)}).` };
+    if (allIn && hero.stack + hero.streetIn <= 25 * bb) return { verdict: 'ok', text: `All-in is fine with a short stack (${B(hero.stack + hero.streetIn)}).`, brief: `All-in is fine with a short stack (${B(hero.stack + hero.streetIn)}).` };
     const firstIn = situation === 'open' || situation === 'limpers';
     const st = firstIn ? sizeStats(to) : null;
     const std = firstIn ? sizeStats(stdTo) : null;
     if (ratio >= 0.8 && ratio <= 1.4) {
-      return { verdict: 'good', text: `${B(to)} is ${to === stdTo ? 'the standard size' : `fine – close to the usual ${B(stdTo)}`}. ${sizeRule}${st ? ` Everyone folds about ${pc(st.allFold)} of the time, and when someone calls your hand wins about ${pc(st.eq)} against the hands that call.` : ''} Use the same size with every hand you raise, so nobody can read your cards from it.` };
+      return { verdict: 'good', brief: `${B(to)} – ${to === stdTo ? 'the standard size' : `close to the standard ${B(stdTo)}`}.`, text: `${B(to)} is ${to === stdTo ? 'the standard size' : `fine – close to the usual ${B(stdTo)}`}. ${sizeRule}${st ? ` Everyone folds about ${pc(st.allFold)} of the time, and when someone calls your hand wins about ${pc(st.eq)} against the hands that call.` : ''} Use the same size with every hand you raise, so nobody can read your cards from it.` };
     }
     const small = ratio < 0.8;
     const verdict: Verdict = ratio >= 0.65 && ratio <= 1.9 ? 'ok' : 'mistake';
     if (small) {
-      return { verdict, text: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small. ${sizeRule}${st ? ` At ${B(to)} the big blind only needs ${pc(st.bbNeed)} to call (at ${B(stdTo)}: ${pc(std!.bbNeed)}), so more players call and you play bigger fields with a hand that wants to thin them out. Everyone folds only ${pc(st.allFold)} (vs ${pc(std!.allFold)}).` : ' A small re-raise gives them a cheap price to call and see a flop with you.'}` };
+      return { verdict, brief: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small (standard ${B(stdTo)}).${st ? ` The big blind needs only ${pc(st.bbNeed)} to call (${pc(std!.bbNeed)} at ${B(stdTo)}), so more players call.` : ' It gives them a cheap call.'}`, text: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small. ${sizeRule}${st ? ` At ${B(to)} the big blind only needs ${pc(st.bbNeed)} to call (at ${B(stdTo)}: ${pc(std!.bbNeed)}), so more players call and you play bigger fields with a hand that wants to thin them out. Everyone folds only ${pc(st.allFold)} (vs ${pc(std!.allFold)}).` : ' A small re-raise gives them a cheap price to call and see a flop with you.'}` };
     }
-    return { verdict, text: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} big. ${sizeRule}${st ? ` You risk ${B(to)} to win the ${B(s.blinds.sb + bb)} in the blinds. At ${B(to)} these players continue only with their best hands (${pc(st.share)} of hands in total, vs ${pc(std!.share)} at ${B(stdTo)}), and you win just ${pc(st.eq)} against those. ${topShare(hc) < 0.05 ? `With ${describeClass(hc)} that's the opposite of what you want – you scare off the hands that would pay you.` : `So you win small pots and play big ones against better hands.`}` : ' Bigger re-raises only get called by hands that beat you.'}` };
+    return { verdict, brief: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} big (standard ${B(stdTo)}).${st ? ` Only better hands call: you win ${pc(st.eq)} against them (${pc(std!.eq)} at ${B(stdTo)}).` : ' Only better hands call it.'}`, text: `${B(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} big. ${sizeRule}${st ? ` You risk ${B(to)} to win the ${B(s.blinds.sb + bb)} in the blinds. At ${B(to)} these players continue only with their best hands (${pc(st.share)} of hands in total, vs ${pc(std!.share)} at ${B(stdTo)}), and you win just ${pc(st.eq)} against those. ${topShare(hc) < 0.05 ? `With ${describeClass(hc)} that's the opposite of what you want – you scare off the hands that would pay you.` : `So you win small pots and play big ones against better hands.`}` : ' Bigger re-raises only get called by hands that beat you.'}` };
   };
 
   // ---- read (before acting): facts only
   const read: WorkingStep[] = [];
-  read.push({ text: `${ord[0]} **Seat:** ${POS_NAME[pos]}. ${behind.length ? `${behind.length} player${behind.length > 1 ? 's' : ''} still to act after you` : 'Nobody acts after you'}; ${lastToAct}.` });
+  read.push({ brief: `${POS_NAME[pos]} – ${behind.length ? `${behind.length} to act after me` : 'nobody acts after me'}.`, text: `${ord[0]} **Seat:** ${POS_NAME[pos]}. ${behind.length ? `${behind.length} player${behind.length > 1 ? 's' : ''} still to act after you` : 'Nobody acts after you'}; ${lastToAct}.` });
   const story = ctx.raises === 0
     ? (ctx.limpers ? `${ctx.limpers} player${ctx.limpers > 1 ? 's' : ''} just called the big blind (limped).` : pos === 'BB' ? 'Nobody raised – you can check for free.' : 'Everyone before you folded.')
     : `${ctx.raises === 1 ? 'Someone raised' : 'There\'s been a re-raise'} – it's ${B(ctx.currentBet)} to play.`;
-  read.push({ text: `${ord[1]} **So far:** ${story}` });
-  read.push({ text: `${ord[2]} **My hand:** ${describeClass(hc)} – better than about ${Math.max(1, Math.round((1 - topShare(hc)) * 100))}% of starting hands.` });
+  read.push({ brief: story.replace('before you', 'before me').replace('you can', 'I can'), text: `${ord[1]} **So far:** ${story}` });
+  read.push({ brief: `${cap(describeClass(hc))} – better than ${Math.max(1, Math.round((1 - topShare(hc)) * 100))}% of hands.`, text: `${ord[2]} **My hand:** ${describeClass(hc)} – better than about ${Math.max(1, Math.round((1 - topShare(hc)) * 100))}% of starting hands.` });
   if (legal.toCall > 0 && ctx.raises > 0) {
     const pot = potTotal(s);
     const need = legal.toCall / (pot + legal.toCall);
-    read.push({ text: `${ord[3]} **Price:** calling costs ${B(legal.toCall)}; the pot would be ${B(pot + legal.toCall)}. My call is ${pc(need)} of it.`, visual: { kind: 'slice', mine: r1(legal.toCall / bb), others: [{ label: 'pot', bb: r1(pot / bb) }], pct: Math.round(need * 100) } });
+    read.push({ brief: `Calling costs ${B(legal.toCall)} – ${pc(need)} of the final pot.`, text: `${ord[3]} **Price:** calling costs ${B(legal.toCall)}; the pot would be ${B(pot + legal.toCall)}. My call is ${pc(need)} of it.`, visual: { kind: 'slice', mine: r1(legal.toCall / bb), others: [{ label: 'pot', bb: r1(pot / bb) }], pct: Math.round(need * 100) } });
   }
 
   // ---- think (after acting)
@@ -411,43 +423,48 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
   }
 
   // ---- read (facts)
+  const needHave: WorkingVisual = { kind: 'bars', need: Math.round(need * 100), have: Math.round(eq * 100), needLabel: `need ${pc(need)}`, haveLabel: `have ${pc(eq)}` };
   const read: WorkingStep[] = [];
-  read.push({ text: `${ord[0]} **What I'm holding:** ${handLabel(hero.hole, s.board)}.` });
-  read.push({ text: makeupLine(r, s.board, who) });
+  read.push({ brief: `My hand: ${handLabel(hero.hole, s.board)}.`, text: `${ord[0]} **What I'm holding:** ${handLabel(hero.hole, s.board)}.` });
+  read.push({ brief: `What ${who} likely has, from how they've bet:`, text: makeupLine(r, s.board, who), visual: makeupVisual(r, s.board) });
   if (!river && ahead) {
     const full = ahead.per.filter((p) => p.share >= 0.8).map((p) => p.card);
     const part = ahead.per.filter((p) => p.share >= 0.2 && p.share < 0.8).map((p) => p.card);
     if (drawing || full.length + part.length <= 20) {
       read.push({
+        brief: drawing ? `My outs: ${full.length} cards win${part.length ? `, ${part.length} more sometimes` : ''}.` : `Next cards that keep me ahead: ${full.length}${part.length ? ` (+${part.length} sometimes)` : ''}.`,
         text: drawing ? `My outs against those hands: **${full.length}** cards win almost every time${part.length ? `, ${part.length} more win sometimes` : ''}.` : `Cards that keep me ahead or put me ahead: ${full.length} almost always, ${part.length} sometimes.`,
         visual: { kind: 'cards', groups: [{ label: 'win almost always', cards: full }, ...(part.length ? [{ label: 'win sometimes', cards: part }] : [])].filter((g) => g.cards.length) },
       });
     }
   }
   read.push({
+    brief: `Calling costs ${B(C)}; the pot becomes ${B(finalPot)}.`,
     text: `${ord[1]} **What it costs:** the pot is ${B(pot)} with their bet in it. I pay ${B(C)} to call, and the pot ends at ${B(finalPot)}. My ${B(C)} is **${pc(need)}** of it, so I need to win ${pc(need)} of the time.`,
     visual: { kind: 'slice', mine: r1(C / bb), others: [{ label: 'pot with their bet', bb: r1(pot / bb) }], pct: Math.round(need * 100) },
   });
   const deckN = ahead ? ahead.per.length : 0;
   read.push({
+    brief: river ? `I need to win ${pc(need)}. I win about ${pc(eq)}.` : `I need to win ${pc(need)}. On the next card I win about ${pc(eq)}.`,
     text: river
       ? `${ord[2]} **How often I win:** against those hands I win about **${pc(eq)}** at showdown.`
       : `${ord[2]} **How often I win on the next card:** about **${pc(eq)}** (${deckN} unseen cards; cards that leave me with nothing count as losses, because I can't call the next bet with nothing).`,
-    visual: { kind: 'bars', need: Math.round(need * 100), have: Math.round(eq * 100), needLabel: 'need', haveLabel: 'have' },
+    visual: needHave,
   });
-  if (others > 0) read.push({ text: `(${others} other player${others > 1 ? 's are' : ' is'} still in – that makes calling a bit worse than these numbers show.)` });
+  if (others > 0) read.push({ brief: `${others} more player${others > 1 ? 's' : ''} still in – a bit worse than these numbers.`, text: `(${others} other player${others > 1 ? 's are' : ' is'} still in – that makes calling a bit worse than these numbers show.)` });
 
   // ---- think
   const think: WorkingStep[] = [];
   if (eq >= 0.5) {
-    think.push({ text: `${ord[3]} **Play it many times:** I win more often than I lose – on price alone this is an easy continue.` });
+    think.push({ brief: 'I win more often than I lose – an easy continue on price.', text: `**Play it many times:** I win more often than I lose – on price alone this is an easy continue.` });
   } else if (eq <= 0.02) {
-    think.push({ text: `${ord[3]} **Play it many times:** I almost never win here – every call is money gone.` });
+    think.push({ brief: 'I almost never win here – every call is money gone.', text: `**Play it many times:** I almost never win here – every call is money gone.` });
   } else {
     const N = Math.max(2, Math.round(1 / eq));
     const net = finalPot - N * C;
     think.push({
-      text: `${ord[3]} **Play it ${N} times:** I win about once and lose ${N - 1} times. I pay ${B(C)} × ${N} = ${B(C * N)} and collect the ${B(finalPot)} pot once. ${net >= 0 ? 'Up' : 'Down'} ${B(Math.abs(net))}.`,
+      brief: `Play it ${N} times: win once, lose ${N - 1} → ${net >= 0 ? 'up' : 'down'} ${B(Math.abs(net))}.`,
+      text: `**Play it ${N} times:** I win about once and lose ${N - 1} times. I pay ${B(C)} × ${N} = ${B(C * N)} and collect the ${B(finalPot)} pot once. ${net >= 0 ? 'Up' : 'Down'} ${B(Math.abs(net))}.`,
       visual: { kind: 'tiles', n: N, win: r1((finalPot - C) / bb), lose: r1(C / bb) },
     });
   }
@@ -456,7 +473,8 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
     if (s.street === 'flop') lines.push(`**Free cards:** if I miss the turn, ${who} checks about ${pc(checkNext)} of the time and I see the river for free – worth about +${B(free)} per call.`);
     lines.push(`**Later bets:** when I hit and bet about ⅔ pot (${B(nextBet)}) next street, ${who} calls with some of those hands – worth about +${B(implied)} per call.`);
     if (evDirect < 0) lines.push(`To break even I'd need about +${B(-evDirect)} on average from those – I get +${B(free + implied)}.`);
-    think.push({ text: `${ord[4]} ${lines.join(' ')}` });
+    const extras = [s.street === 'flop' && `free cards +${B(free)}`, `bets when I hit +${B(implied)}`].filter(Boolean).join(', ');
+    think.push({ brief: `Later in the hand: ${extras} per call${evDirect < 0 ? ` (I need +${B(-evDirect)} to break even)` : ''}.`, text: lines.join(' ') });
   }
 
   const options: CoachOption[] = [
@@ -481,7 +499,7 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
           ? { verdict: 'good', text: `${B(a.to)} is a normal raise – about 3× their bet.` }
           : { verdict: ratio >= 0.5 && ratio <= 2.2 ? 'ok' : 'mistake', text: ratio < 0.7 ? `${B(a.to)} is a small raise – it gives them a cheap price to call. About 3× their bet (${B(3 * s.currentBet)}) is normal.` : `${B(a.to)} is a big raise – only better hands continue against it. About 3× their bet (${B(3 * s.currentBet)}) is normal.` };
       }
-      return { verdict, headline, why: reason.replace(/\*\*/g, ''), leak, size };
+      return { verdict, headline, why: reason.replace(/\*\*/g, ''), leak, size: size && { ...size, brief: size.text }, visual: needHave };
     },
   };
 }
@@ -573,35 +591,41 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const valueBet = bestRow.eqIfCalled >= 0.5;
   const protect = !valueBet && eqAll >= 0.5;
   const names = oppSeats.map((seat) => botName(s, seat)).join(' and ');
-  const steady = ' Sizes close to it work about as well; a steady ⅔ pot keeps your bets from giving your hand away.';
-  const reason = betBetter
-    ? valueBet
-      ? `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'} a ${labelOf(bestRow)} bet you still win about ${pc(bestRow.eqIfCalled)} – worse hands are paying you. Any bet from ½ pot up is good; these players call a lot, so even a pot-sized bet gets paid (${labelOf(topRow)} earns the most here).`
-      : protect
-        ? `Bet to protect your hand: you're ahead now (${pc(eqAll)}), but many of the hands behind you could catch up for free. A bet makes them fold (${pc(bestRow.allFold)}) or pay.${steady}`
-        : `Bet as a bluff: a ${B(bestRow.bet)} bet needs everyone to fold ${pc(bestRow.bluffNeed)} of the time to pay for itself, and here they fold about ${pc(bestRow.allFold)}. Checking is fine too.`
-    : eqAll >= 0.45
-      ? `Check: your hand wins a fair share at showdown (${pc(eqAll)}), but a bet mostly gets called by better hands and folds out worse ones.`
-      : `Check: a bluff needs them to fold more often than they will – ${B(half.bet)} needs ${pc(half.bluffNeed)} folds and they fold about ${pc(half.allFold)}.`;
+  // The reason and its picture are about one size: the one you bet, or the expert's pick if you checked.
+  const bluffBars = (row: (typeof rows)[number]): WorkingVisual => ({ kind: 'bars', need: Math.round(row.bluffNeed * 100), have: Math.round(row.allFold * 100), needLabel: `need ${pc(row.bluffNeed)} folds`, haveLabel: `they fold ${pc(row.allFold)}` });
+  const reasonFor = (row: (typeof rows)[number]): { why: string; visual?: WorkingVisual } => {
+    const r = reasonCore(row);
+    // When the bars show another size slightly ahead, say why the steady size is still the pick.
+    if (betBetter && row === bestRow && bestRow !== topRow) r.why += ` ${labelOf(bestRow)} is the pick: sizes near the top work about as well, and a steady size doesn't give your hand away.`;
+    return r;
+  };
+  const reasonCore = (row: (typeof rows)[number]): { why: string; visual?: WorkingVisual } => {
+    if (betBetter && valueBet) return { why: `Bet for value: when ${names} call${oppSeats.length > 1 ? '' : 's'}, you still win about ${pc(row.eqIfCalled)} – worse hands are paying you. Any bet from ½ pot up is good.` };
+    if (betBetter && protect) return { why: `Bet to protect your hand: you're ahead (${pc(eqAll)}), but many hands behind could catch up for free. A bet makes them fold or pay.` };
+    if (betBetter) return { why: `Bet as a bluff: ${B(row.bet)} needs them all to fold ${pc(row.bluffNeed)} of the time; they fold about ${pc(row.allFold)}. Checking is fine too.`, visual: bluffBars(row) };
+    if (eqAll >= 0.45) return { why: `Check: you win a fair share at showdown (${pc(eqAll)}), but a bet mostly gets called by better hands and folds out worse ones.` };
+    return { why: `Check: a bluff needs more folds than you'll get – ${B(row.bet)} needs ${pc(row.bluffNeed)}, they fold about ${pc(row.allFold)}.`, visual: bluffBars(row) };
+  };
 
   const read: WorkingStep[] = [];
-  read.push({ text: `${ord[0]} **What I'm holding:** ${handLabel(hero.hole, s.board)}.` });
-  oppSeats.forEach((seat, k) => read.push({ text: `${makeupLine(ranges[k], s.board, botName(s, seat))} Against those hands I win about **${pc(eqVs[k])}**${river ? '' : ' (looking one card ahead)'}.` }));
+  read.push({ brief: `My hand: ${handLabel(hero.hole, s.board)}.`, text: `${ord[0]} **What I'm holding:** ${handLabel(hero.hole, s.board)}.` });
+  oppSeats.forEach((seat, k) => read.push({ brief: `${botName(s, seat)} likely has (I win about ${pc(eqVs[k])} against it):`, text: `${makeupLine(ranges[k], s.board, botName(s, seat))} Against those hands I win about **${pc(eqVs[k])}**${river ? '' : ' (looking one card ahead)'}.`, visual: makeupVisual(ranges[k], s.board) }));
   const firstToAct = !s.log.some((a) => a.street === s.street && a.kind !== 'post' && a.seat !== HERO);
-  read.push({ text: `${ord[1]} **The pot:** ${B(pot)}${firstToAct ? `, and I'm first to act – ${aggr === HERO ? 'I raised before the flop, so a bet here is a "continuation bet"' : aggr >= 0 ? `a bet here is a "lead" into ${botName(s, aggr)}, who raised before the flop` : 'nobody raised before the flop'}` : ", and it's checked to me"}.`, visual: { kind: 'bars', need: 50, have: Math.round(eqAll * 100), needLabel: 'half', haveLabel: 'my share' } });
+  read.push({ brief: `Pot ${B(pot)} – ${firstToAct ? (aggr === HERO ? 'first to act; I raised before the flop' : 'first to act') : "checked to me"}.`, text: `${ord[1]} **The pot:** ${B(pot)}${firstToAct ? `, and I'm first to act – ${aggr === HERO ? 'I raised before the flop, so a bet here is a "continuation bet"' : aggr >= 0 ? `a bet here is a "lead" into ${botName(s, aggr)}, who raised before the flop` : 'nobody raised before the flop'}` : ", and it's checked to me"}.`, visual: { kind: 'bars', need: 50, have: Math.round(eqAll * 100), needLabel: 'half', haveLabel: `my share ${pc(eqAll)}` } });
 
   const think: WorkingStep[] = [];
-  think.push({ text: `${ord[2]} **Each bet size (rough – this street only):**\n${rows.map((row) => `• ${labelOf(row)} (${B(row.bet)}): everyone folds ${pc(row.allFold)}; if called I win ${pc(row.eqIfCalled)} → worth about ${row.ev >= 0 ? '+' : ''}${B(row.ev)}`).join('\n')}\n• Check: worth about +${B(evCheck)}`, visual: { kind: 'bars', need: Math.round(half.bluffNeed * 100), have: Math.round(half.allFold * 100), needLabel: `folds a ½-pot bluff needs`, haveLabel: 'how often they fold' } });
+  think.push({ text: `**Each bet size (rough – this street only):** ${rows.map((row) => `${labelOf(row)} (${B(row.bet)}): everyone folds ${pc(row.allFold)}; if called I win ${pc(row.eqIfCalled)} → worth about ${row.ev >= 0 ? '+' : ''}${B(row.ev)}`).join('. ')}. Check: worth about +${B(evCheck)}.` });
 
-  const options: CoachOption[] = [{ id: 'check', label: 'Check', verdict: checkV, why: '' }];
-  if (legal.canBetOrRaise) rows.forEach((row) => options.push({ id: 'bet', label: `Bet ${labelOf(row)} (${B(row.bet)})`, verdict: rowVerdict(row), why: '', to: row.bet }));
+  const options: CoachOption[] = [{ id: 'check', label: 'Check', verdict: checkV, why: '', worth: evCheck }];
+  if (legal.canBetOrRaise) rows.forEach((row) => options.push({ id: 'bet', label: `Bet ${labelOf(row)} (${B(row.bet)})`, verdict: rowVerdict(row), why: '', to: row.bet, worth: row.ev }));
   const bestLine = betBetter ? `Bet ${labelOf(bestRow)} (${B(bestRow.bet)})` : 'Check';
 
   return {
     kind: 'checked-to', street: s.street, title: `${cap(s.street)} – ${firstToAct ? 'first to act' : 'checked to you'}`, read, think, options, bestLine,
     grade: (a) => {
       if (a.kind === 'check' || a.kind === 'call') {
-        return { verdict: checkV, headline: checkV === 'good' ? 'Good – you checked.' : checkV === 'ok' ? `Fine – you checked; ${bestLine.toLowerCase()} wins a little more.` : `Mistake – you checked; an expert would ${bestLine.toLowerCase()}.`, why: reason, leak: 'bet-check' };
+        const r0 = reasonFor(betBetter ? bestRow : half);
+        return { verdict: checkV, headline: checkV === 'good' ? 'Good – you checked.' : checkV === 'ok' ? `Fine – you checked; ${bestLine.toLowerCase()} wins a little more.` : `Mistake – you checked; an expert would ${bestLine.toLowerCase()}.`, why: r0.why, visual: r0.visual, leak: 'bet-check' };
       }
       if (a.kind === 'fold') return { verdict: 'mistake', headline: 'Mistake – you folded when you could check for free.', why: 'Never fold when checking costs nothing.', leak: 'bet-check' };
       const to = a.to ?? 0;
@@ -614,7 +638,9 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
       const sizeText = `Your ${B(to)} (${pc(frac)} of the pot): everyone folds about ${pc(row.allFold)}; when called you win ${pc(row.eqIfCalled)}.${betBetter && !inBand(row) ? ` ${labelOf(bestRow)} (${B(bestRow.bet)}) works out a bit better.` : ''}`;
       const verdict: Verdict = betBetter ? (sizeV === 'mistake' ? 'ok' : 'good') : betVerdict;
       const headline = verdict === 'good' ? `Good – you bet ${B(to)}.` : verdict === 'ok' ? `Fine – you bet ${B(to)}; ${bestLine.toLowerCase()} is a little better.` : `Mistake – you bet ${B(to)}; an expert would ${bestLine.toLowerCase()}.`;
-      return { verdict, headline, why: reason, leak: 'bet-check', size: betBetter ? { verdict: sizeV, text: sizeText } : undefined };
+      const r0 = reasonFor(row);
+      const sizeBrief = sizeV === 'good' ? '' : `${labelOf(bestRow)} (${B(bestRow.bet)}) works out better than ${B(to)}.`;
+      return { verdict, headline, why: r0.why, visual: r0.visual, leak: 'bet-check', size: betBetter ? { verdict: sizeV, text: sizeText, brief: sizeBrief } : undefined };
     },
   };
 }
