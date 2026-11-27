@@ -69,7 +69,8 @@ export function ExplainChat({ q, yourAnswer, recommended, provider, model, reaso
     if (!askMode && msgs.length === 1) void send(msgs);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [msgs, loading, saved]);
+  // Ask mode starts empty inside a card: don't scroll the card down to the box on open.
+  useEffect(() => { if (!askMode || msgs.length > 0 || saved.length > 0) endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs, loading, saved, askMode]);
 
   const submit = (text: string, asFirst: boolean) => {
     if (askMode) onAsk?.(text); // log first, so it's kept even if the request fails

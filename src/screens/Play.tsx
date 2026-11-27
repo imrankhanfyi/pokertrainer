@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
-import { type Analysis, type CoachOption, type Verdict, aiQuestion } from '../engine/play/coach';
-import { getApiKey } from '../lib/storage';
-import { ExplainSheet } from './ExplainSheet';
+import { useEffect, useState } from 'react';
+import { aiQuestion } from '../engine/play/coach';
+import { chips } from '../engine/play/coachCard';
+import { POS_NAME } from '../data/positions';
 import { DOLLAR_STAKE, GRADUATE_AT, GRADUATE_COOKIES, LEVELS, buyIn, canSit, money, settle, type Level } from '../engine/play/stakes';
 import { potTotal } from '../engine/play/table';
 import type { Action, HandState, Legal } from '../engine/play/types';
-import { ChartAfterMiss } from '../ui/ChartAfterMiss';
-import { Rich, Toast, TopBar } from '../ui/components';
+import { CardHead, CoachCardView } from '../ui/CoachCardView';
+import { CoachFlag, CoachSheet } from '../ui/CoachFlag';
+import { PlayingCard, Rich, Sheet, Toast } from '../ui/components';
 import { NumPad } from '../ui/NumPad';
-import { PlayTable } from '../ui/PlayTable';
+import { PlayTable, seatTag } from '../ui/PlayTable';
 import { useApp } from '../ui/state';
 import { WorkingVisualView } from '../ui/Working';
 import type { WorkingStep } from '../engine/scenarios/types';
 import { LeaksList } from './PlayLeaks';
-import { type Decision, fmtBB, usePlayTable } from './usePlayTable';
+import { type Decision, usePlayTable } from './usePlayTable';
 
 export function Play() {
   const { state } = useApp();
@@ -99,63 +100,119 @@ export function PlayBlindToggle() {
 }
 
 // ------------------------------------------------------------------ table
-function TableView({ table }: { table: NonNullable<ReturnType<typeof useApp>['state']['play']['table']> }) {
-  const { state } = useApp();
+type TableData = NonNullable<ReturnType<typeof useApp>['state']['play']['table']>;
+
+function TableView({ table }: { table: TableData }) {
+  const { state, logQuestion } = useApp();
   const t = usePlayTable(table);
-  const { level, hand } = t;
-  const logRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { const el = logRef.current; if (el) el.scrollTop = el.scrollHeight; }, [t.log.length]);
+  const { level, hand, held } = t;
+  const blind = state.settings.playBlind;
   const midHand = !!hand && !t.finished;
+  // The flag shows first; "See why" opens the card. Both clear when dismissed, and the hand resumes.
+  const [flagStage, setFlagStage] = useState<'flag' | 'card'>('flag');
+  const [facts, setFacts] = useState(false);
+  // Play blind: review the hand's cards in order once it has ended (index into `mistakes`), or null.
+  const [review, setReview] = useState<number | null>(null);
+  const mistakes = t.decisions.filter((d) => d.grade.card);
+  useEffect(() => { if (!held) setFlagStage('flag'); }, [held]);
+  useEffect(() => { setReview(null); }, [hand?.handNo]);
+
+  const provider = state.settings.provider;
+  const model = provider === 'gemini' ? state.settings.geminiModel : state.settings.model;
+  const askFor = (d: Decision) => {
+    const x = aiQuestion(d.analysis, d.state, d.action, d.grade);
+    const c = d.grade.card!;
+    return { ...x, provider, model, onAsk: (text: string) => logQuestion({ leak: c.leak, path: c.path, spot: c.spot, text }) };
+  };
+
+  const hero = hand?.players[0];
+  const hint = !hand ? undefined : held ? 'Hand paused' : t.finished || t.legal ? undefined : `${hand.players[hand.toAct!]?.name} is thinking…${t.canSkip ? ' tap to skip' : ''}`;
 
   return (
-    <div className="screen no-tabs">
-      <TopBar
-        title={level.name}
-        right={
-          <button className="btn small ghost pm-leave" onClick={() => (midHand ? t.toggleLeave() : t.leave())} aria-pressed={midHand ? t.leaveAfter : undefined}>
-            {midHand ? (t.leaveAfter ? 'Leaving after hand' : 'Leave after this hand') : 'Leave'}
-          </button>
-        }
-      />
-      <div className="tiny pm-blinds">Blinds {money(level.sb, level.unit)}/{money(level.bb, level.unit)} · hand {table.handNo + (t.finished ? 0 : 1)}{hand && <> · you have {money(hand.players[0].stack, level.unit)}</>}</div>
-      {hand && <PlayTable hand={hand} level={level} onSkip={t.canSkip ? t.skip : undefined} />}
-      <div className="pm-log" ref={logRef} aria-live="polite" aria-label="Hand log">
-        {t.log.length === 0 ? <div>Cards are dealt.</div> : t.log.map((l, i) => <div key={i}>{l}</div>)}
+    <div className="screen no-tabs pm-screen">
+      <div className="pm-top">
+        <div className="pm-top-title"><strong>{level.name}</strong><span className="tiny">Blinds {chips(level.sb)}/{chips(level.bb)} · hand {table.handNo + (t.finished ? 0 : 1)}</span></div>
+        {t.analysis && !blind && !held && <button className="icon-btn pm-facts-btn" onClick={() => setFacts(true)} aria-label="Facts: what the coach notices"><span aria-hidden="true">ⓘ</span></button>}
+        <button className="btn small ghost pm-leave" onClick={() => (midHand ? t.toggleLeave() : t.leave())} aria-pressed={midHand ? t.leaveAfter : undefined}>
+          {midHand ? (t.leaveAfter ? 'Leaving after hand' : 'Leave after hand') : 'Leave'}
+        </button>
       </div>
-      {hand && t.finished && <ResultBanner hand={hand} level={level} t={t} />}
-      {hand && t.legal && <ActionBar key={hand.log.length} hand={hand} legal={t.legal} level={level} onAct={t.act} />}
-      {hand && !t.finished && !t.legal && <div className="pm-wait tiny">{hand.players[hand.toAct!]?.name} is thinking…{t.canSkip ? ' Tap the table to skip to the next card.' : ' Skipping ahead…'}</div>}
-      <CoachPanel analysis={t.analysis} decisions={t.decisions} blind={state.settings.playBlind} finished={t.finished} bb={level.bb} />
+      {hand && <PlayTable hand={hand} onSkip={t.canSkip ? t.skip : undefined} hint={hint} />}
+      {hero && hand && (
+        <div className="pm-me">
+          <div className="pm-me-cards">{hero.hole.map((c) => <PlayingCard key={c} card={c} size="lg" />)}</div>
+          <div className="pm-me-info">
+            <b>You · {POS_NAME[hand.pos[0]]}{hand.button === 0 ? ' · dealer' : ''}</b>
+            <span>Stack {chips(hero.stack)}</span>
+            {seatTag(hand, 0) && <span className="pm-me-tag">{seatTag(hand, 0)}</span>}
+          </div>
+        </div>
+      )}
+      {hand && t.finished && !held && <ResultArea hand={hand} t={t} mistakes={mistakes.length} onReview={() => setReview(0)} />}
+      {hand && t.legal && <ActionBar key={hand.log.length} hand={hand} legal={t.legal} bb={level.bb} onAct={t.act} disabled={!!held} />}
+      {hand && !t.finished && !t.legal && <ActionPlaceholder />}
+
+      {facts && t.analysis && (
+        <Sheet title={t.analysis.title} onClose={() => setFacts(false)}>
+          <div className="tiny">What an expert notices first</div>
+          <Steps steps={t.analysis.read} full />
+        </Sheet>
+      )}
+      {held && held.grade.card && flagStage === 'flag' && <CoachFlag card={held.grade.card} onOpen={() => setFlagStage('card')} onSkip={t.resume} />}
+      {held && held.grade.card && flagStage === 'card' && (
+        <CoachSheet head={<CardHead card={held.grade.card} />} onClose={t.resume}>
+          <CoachCardView card={held.grade.card} headless ask={askFor(held)}>
+            <button className="cc-btn back" onClick={t.resume}>Back to the hand</button>
+          </CoachCardView>
+        </CoachSheet>
+      )}
+      {review !== null && mistakes[review] && (
+        <CoachSheet head={<><div className="tiny">Mistake {review + 1} of {mistakes.length}</div><CardHead card={mistakes[review].grade.card!} /></>} onClose={() => setReview(null)}>
+          <CoachCardView key={review} card={mistakes[review].grade.card!} headless ask={askFor(mistakes[review])}>
+            <div className="cc-nav">
+              <button className="cc-btn" disabled={review === 0} onClick={() => setReview(review - 1)}>Back</button>
+              {review < mistakes.length - 1
+                ? <button className="cc-btn primary" onClick={() => setReview(review + 1)}>Next</button>
+                : <button className="cc-btn primary" onClick={() => setReview(null)}>Done</button>}
+            </div>
+          </CoachCardView>
+        </CoachSheet>
+      )}
     </div>
   );
 }
 
-function ResultBanner({ hand, level, t }: { hand: HandState; level: Level; t: ReturnType<typeof usePlayTable> }) {
+function ResultArea({ hand, t, mistakes, onReview }: { hand: HandState; t: ReturnType<typeof usePlayTable>; mistakes: number; onReview: () => void }) {
   const res = hand.result!;
-  const bb = level.bb;
+  const level = t.level;
   const net = res.net[0];
   const winners = hand.players.filter((p) => res.net[p.seat] > 0);
-  const won = (p: (typeof winners)[number]) => `${p.isHero ? 'You win' : `${p.name} wins`} ${fmtBB(p.handIn + res.net[p.seat], bb)}`;
+  const won = (p: (typeof winners)[number]) => `${p.isHero ? 'You win' : `${p.name} wins`} ${chips(p.handIn + res.net[p.seat])}`;
   const tone = net > 0 ? 'good' : net < 0 ? 'bad' : 'even';
   const sign = net > 0 ? '+' : net < 0 ? '−' : '';
   return (
-    <div className={`pm-result ${tone}`} role="status">
+    <div className={`pm-end pm-result ${tone}`} role="status">
       <div className="pm-result-top">
         <strong>{winners.map(won).join(' · ') || 'Pot split'}</strong>
-        <span className="pm-net">{sign}{fmtBB(Math.abs(net), bb)} <span>({sign}{money(Math.abs(net), level.unit)})</span></span>
+        <span className="pm-net">{sign}{chips(Math.abs(net))}</span>
       </div>
       {res.shown.length > 0 && <div className="tiny pm-shown">{res.shown.map((x) => `${hand.players[x.seat].isHero ? 'You' : hand.players[x.seat].name}: ${x.handName}`).join(' · ')}</div>}
       {!res.showdown && <div className="tiny pm-shown">Everyone else folded.</div>}
+      {mistakes > 0 && <button className="btn pm-review" onClick={onReview}>Review {mistakes} mistake{mistakes > 1 ? 's' : ''}</button>}
+      <details className="pm-logd">
+        <summary>Hand log</summary>
+        <div className="pm-log" aria-label="Hand log">{t.log.length === 0 ? <div>Cards were dealt.</div> : t.log.map((l, i) => <div key={i}>{l}</div>)}</div>
+      </details>
       <div className="pm-result-actions">
         {t.busted ? (
           <>
-            <button className="btn primary" onClick={t.rebuy} disabled={!t.canRebuy}>{t.canRebuy ? `Rebuy ${money(buyIn(level), level.unit)}` : 'Not enough to rebuy'}</button>
+            <button className="btn primary" onClick={t.rebuy} disabled={!t.canRebuy}>{t.canRebuy ? `Rebuy ${chips(buyIn(level))}` : 'Not enough to rebuy'}</button>
             <button className="btn" onClick={t.leave}>Back to lobby</button>
           </>
         ) : (
           <>
             {t.leaveAfter ? <button className="btn primary" onClick={t.leave}>Leave table</button> : <button className="btn primary" onClick={t.deal}>Next hand</button>}
-            {t.canTopUp && <button className="btn" onClick={t.topUp}>Top up to 100bb ({money(t.topUpCost, level.unit)})</button>}
+            {t.canTopUp && <button className="btn" onClick={t.topUp}>Top up to {chips(buyIn(level))} ({chips(t.topUpCost)} more)</button>}
           </>
         )}
       </div>
@@ -189,8 +246,16 @@ function presetsFor(hand: HandState, legal: Legal, bb: number): Preset[] {
   return out;
 }
 
-function ActionBar({ hand, legal, level, onAct }: { hand: HandState; legal: Legal; level: Level; onAct: (a: Action) => void }) {
-  const bb = level.bb;
+/** Same footprint as the action bar while the bots act, so the table doesn't jump. */
+function ActionPlaceholder() {
+  return (
+    <div className="pm-actionbar" aria-hidden="true">
+      <div className="pm-actions-ph"><button className="btn" disabled tabIndex={-1}>Fold</button><button className="btn" disabled tabIndex={-1}>Call</button><button className="btn" disabled tabIndex={-1}>Raise…</button></div>
+    </div>
+  );
+}
+
+function ActionBar({ hand, legal, bb, onAct, disabled }: { hand: HandState; legal: Legal; bb: number; onAct: (a: Action) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [sel, setSel] = useState<number | null>(null);
   const [custom, setCustom] = useState(false);
@@ -200,206 +265,58 @@ function ActionBar({ hand, legal, level, onAct }: { hand: HandState; legal: Lega
   const applyCustom = () => {
     const n = Number(val);
     if (!n) return;
-    setSel(Math.min(legal.maxTo, Math.max(legal.minTo, Math.round(n * bb))));
+    setSel(Math.min(legal.maxTo, Math.max(legal.minTo, Math.round(n))));
     setCustom(false);
   };
   return (
     <div className="pm-actionbar" aria-label="Your move">
       <div className="pm-actions">
-        {legal.toCall > 0 && <button className="btn" onClick={() => onAct({ kind: 'fold' })}>Fold</button>}
+        {legal.toCall > 0 && <button className="btn" disabled={disabled} onClick={() => onAct({ kind: 'fold' })}>Fold</button>}
         {legal.canCheck
-          ? <button className="btn primary" onClick={() => onAct({ kind: 'check' })}>Check</button>
-          : <button className="btn primary" onClick={() => onAct({ kind: 'call' })}>Call {money(legal.toCall, level.unit)}</button>}
-        {legal.canBetOrRaise && <button className="btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{verb}…</button>}
+          ? <button className="btn primary" disabled={disabled} onClick={() => onAct({ kind: 'check' })}>Check</button>
+          : <button className="btn primary" disabled={disabled} onClick={() => onAct({ kind: 'call' })}>Call {chips(legal.toCall)}</button>}
+        {legal.canBetOrRaise && <button className="btn" disabled={disabled} aria-expanded={open} onClick={() => setOpen((o) => !o)}>{verb}…</button>}
       </div>
-      {open && legal.canBetOrRaise && (
+      {open && legal.canBetOrRaise && !disabled && (
         <div className="pm-sizes">
           <div className="pm-size-row" role="group" aria-label={`${verb} size`}>
             {presets.map((p) => (
               <button key={p.label} className="pm-size" aria-pressed={!custom && sel === p.to} onClick={() => { setSel(p.to); setCustom(false); }}>
-                <b>{p.label}</b>
-                <span>{p.label.endsWith('bb') && p.label !== 'All-in' ? money(p.to, level.unit) : `${fmtBB(p.to, bb)} · ${money(p.to, level.unit)}`}</span>
+                <b>{chips(p.to)}</b>
+                <span>{p.label}</span>
               </button>
             ))}
-            <button className="pm-size" aria-pressed={custom} onClick={() => { setCustom(true); setSel(null); }}><b>Custom</b><span>type bb</span></button>
+            <button className="pm-size" aria-pressed={custom} onClick={() => { setCustom(true); setSel(null); setVal(''); }}><b>Custom</b><span>type it</span></button>
           </div>
-          {custom && <NumPad value={val} onChange={setVal} onSubmit={applyCustom} unit="bb" placeholder="0" />}
           {sel != null && !custom && (
             <button className="btn primary pm-confirm" onClick={() => onAct({ kind: legal.raiseKind, to: sel })}>
-              {sel >= legal.maxTo ? 'All-in' : `${verb} to`} {fmtBB(sel, bb)} ({money(sel, level.unit)})
+              {sel >= legal.maxTo ? 'All-in' : `${verb} to`} {chips(sel)}
             </button>
           )}
         </div>
       )}
+      {custom && (
+        <Sheet title={`${verb} to how many chips?`} onClose={() => setCustom(false)}>
+          <NumPad value={val} onChange={setVal} onSubmit={applyCustom} unit="chips" placeholder="0" />
+        </Sheet>
+      )}
     </div>
   );
 }
 
-// ------------------------------------------------------------------ coach
-/**
- * Brief view (default): each step's `brief` with its picture. Steps without a brief are left
- * for the full view. Full view: every step's whole text (pictures optional, to avoid repeats).
- */
-function Steps({ steps, full, pictures = true }: { steps: WorkingStep[]; full?: boolean; pictures?: boolean }) {
+// ------------------------------------------------------------------ facts
+/** The coach's read of the spot (the "Facts" button). Full text, with pictures in chip counts. */
+function Steps({ steps, full }: { steps: WorkingStep[]; full?: boolean }) {
   const shown = full ? steps : steps.filter((st) => st.brief);
   if (!shown.length) return null;
   return (
-    <div className={`pm-steps${full ? '' : ' brief'}`}>
+    <div className="pm-steps">
       {shown.map((st, i) => (
         <div className="pm-step" key={i}>
           <div><Rich text={full ? st.text : st.brief!} /></div>
-          {st.visual && pictures && <div className="wk-visual"><WorkingVisualView v={st.visual} /></div>}
+          {st.visual && <div className="wk-visual"><WorkingVisualView v={st.visual} units="chips" /></div>}
         </div>
       ))}
     </div>
   );
 }
-
-const VERDICT_CHIP: Record<Verdict, string> = { good: '✓ good', ok: '~ fine', mistake: '✗ mistake' };
-const VERDICT_MARK: Record<Verdict, string> = { good: '✓', ok: '~', mistake: '✗' };
-const VERDICT_WORD: Record<Verdict, string> = { good: 'good', ok: 'fine', mistake: 'mistake' };
-
-/**
- * Your options. With values (bet or check): one bar per option, coloured by verdict.
- * Otherwise a single wrapped row of chips. Your choice is outlined.
- */
-function Options({ opts, chosen, bb }: { opts: CoachOption[]; chosen: number; bb: number }) {
-  if (opts.every((o) => o.worth != null)) {
-    const max = Math.max(...opts.map((o) => o.worth!), 1e-9);
-    return (
-      <div className="pm-worth" role="list" aria-label="Your options, with roughly what each is worth">
-        <div className="tiny muted">Roughly what each choice is worth (this street only)</div>
-        {opts.map((o, i) => (
-          <div role="listitem" key={i} className={`pm-worth-row ${o.verdict}${i === chosen ? ' you' : ''}`} aria-label={`${o.label}: ${VERDICT_WORD[o.verdict]}, about ${fmtBB(o.worth!, bb)}${i === chosen ? ', your choice' : ''}`}>
-            <span className="pm-worth-label"><span className="pm-mark">{VERDICT_MARK[o.verdict]}</span> {o.label}{i === chosen && <b className="pm-you"> · you</b>}</span>
-            <span className="pm-worth-track"><span className="pm-worth-fill" style={{ width: `${Math.max(0, (o.worth! / max) * 100)}%` }} /></span>
-            <span className="pm-worth-n">{o.worth! >= 0 ? '+' : '−'}{fmtBB(Math.abs(o.worth!), bb)}</span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return (
-    <ul className="pm-chips" aria-label="Your options">
-      {opts.map((o, i) => (
-        <li key={i} className={`pm-opt-chip ${o.verdict}${i === chosen ? ' you' : ''}`} aria-label={`${o.label}: ${VERDICT_WORD[o.verdict]}${i === chosen ? ', your choice' : ''}`}>
-          <span className="pm-mark" aria-hidden="true">{VERDICT_MARK[o.verdict]}</span> {o.label}{i === chosen && <b className="pm-you"> · you</b>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function DecisionBody({ d, bb, collapsed }: { d: Decision; bb: number; collapsed?: boolean }) {
-  const { grade, analysis, action } = d;
-  const sizeLine = grade.size ? (grade.size.brief ?? grade.size.text) : '';
-  return (
-    <div className="pm-decision">
-      <div className={`pm-headline ${grade.verdict}`}>
-        {!collapsed && <strong>{grade.headline}</strong>}
-        <div className="small"><Rich text={grade.why} /></div>
-      </div>
-      {grade.visual && <div className="wk-visual pm-grade-visual"><WorkingVisualView v={grade.visual} /></div>}
-      {grade.size && sizeLine && <div className={`pm-size-note ${grade.size.verdict}`}><span className="pm-chip">{VERDICT_CHIP[grade.size.verdict]}</span> <Rich text={sizeLine} /></div>}
-      {analysis.chart && (
-        <ChartAfterMiss chart={{ format: 'home6', situation: analysis.chart.situation, pos: analysis.chart.pos, hand: d.hand }} />
-      )}
-      <Steps steps={analysis.think} />
-      <Options opts={analysis.options} chosen={chosenIndex(analysis.options, action)} bb={bb} />
-      <ExplainMore d={d} />
-      <details className="pm-read">
-        <summary>Full reasoning</summary>
-        <h4>What I saw before acting</h4>
-        <Steps steps={analysis.read} full />
-        <h4>How I decided</h4>
-        <Steps steps={analysis.think} full pictures={false} />
-        {grade.size && grade.size.text !== sizeLine && <p className="small"><Rich text={`**Size:** ${grade.size.text}`} /></p>}
-      </details>
-    </div>
-  );
-}
-
-/** Which option you picked: same kind, and for bets/raises the nearest size. */
-function chosenIndex(opts: CoachOption[], a: Action): number {
-  const kind = a.kind === 'raise' || a.kind === 'bet' ? ['raise', 'bet'] : [a.kind];
-  let best = -1, gap = Infinity;
-  opts.forEach((o, i) => {
-    if (!kind.includes(o.id)) return;
-    const g = o.to != null && a.to != null ? Math.abs(o.to - a.to) : 0;
-    if (g < gap) { gap = g; best = i; }
-  });
-  return best;
-}
-
-/** Optional AI follow-up, same sheet as the drills. Only shown when a key is set. */
-function ExplainMore({ d }: { d: Decision }) {
-  const { state } = useApp();
-  const [open, setOpen] = useState(false);
-  const provider = state.settings.provider;
-  if (!getApiKey(provider)) return null;
-  const model = provider === 'gemini' ? state.settings.geminiModel : state.settings.model;
-  const x = aiQuestion(d.analysis, d.state, d.action, d.grade);
-  return (
-    <>
-      <button className="btn ghost small" onClick={() => setOpen(true)}>Explain more</button>
-      {open && <ExplainSheet q={x.q} yourAnswer={x.yourAnswer} recommended={x.recommended} grade={x.grade} provider={provider} model={model} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-const streetName = (s: string) => s[0].toUpperCase() + s.slice(1);
-
-function CollapsedDecision({ d, open, bb }: { d: Decision; open?: boolean; bb: number }) {
-  return (
-    <details className="pm-old" open={open}>
-      <summary><span className={`pm-dot ${d.grade.verdict}`} aria-hidden="true" />{streetName(d.analysis.street)}: {d.grade.headline}</summary>
-      <DecisionBody d={d} bb={bb} collapsed />
-    </details>
-  );
-}
-
-function CoachPanel({ analysis, decisions, blind, finished, bb }: { analysis: Analysis | null; decisions: Decision[]; blind: boolean; finished: boolean; bb: number }) {
-  let body: React.ReactNode;
-  if (blind) {
-    body = !finished
-      ? <p className="muted">Playing blind – the coach reviews this hand when it’s over.</p>
-      : decisions.length === 0
-        ? <p className="muted">You didn’t face a decision this hand.</p>
-        : decisions.map((d, i) => (
-          <div key={i} className="pm-blind-item">
-            <div className="tiny">Decision {i + 1} · {streetName(d.analysis.street)}</div>
-            <DecisionBody d={d} bb={bb} />
-          </div>
-        ));
-  } else {
-    const newest = decisions[decisions.length - 1];
-    const older = analysis ? decisions : decisions.slice(0, -1);
-    body = (
-      <>
-        {analysis ? (
-          <div className="pm-facts">
-            <h3>{analysis.title}</h3>
-            <div className="tiny">What an expert notices first</div>
-            <Steps steps={analysis.read} />
-            <details className="pm-read">
-              <summary>More detail</summary>
-              <Steps steps={analysis.read} full pictures={false} />
-            </details>
-          </div>
-        ) : newest ? (
-          <DecisionBody d={newest} bb={bb} />
-        ) : (
-          <p className="muted">The coach shows its thinking when it’s your turn.</p>
-        )}
-        {older.length > 0 && <div className="pm-older">{[...older].reverse().map((d, i) => <CollapsedDecision key={`${d.state.handNo}-${d.state.log.length}`} d={d} bb={bb} open={i === 0 && !!analysis} />)}</div>}
-      </>
-    );
-  }
-  return (
-    <section className="pm-coach" aria-label="Inside the expert's head">
-      <h2>Inside the expert’s head</h2>
-      {body}
-    </section>
-  );
-}
-
