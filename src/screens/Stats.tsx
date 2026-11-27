@@ -3,7 +3,7 @@ import { SKILLS } from '../engine/scenarios/types';
 import { isInstalledApp } from '../lib/storage';
 import { useApp } from '../ui/state';
 import { LEVELS } from '../engine/play/stakes';
-import { LeaksList } from './PlayLeaks';
+import { LeaksList, QuestionsLog } from './PlayLeaks';
 import { StorageNote } from './Settings';
 
 export function Stats() {
@@ -39,6 +39,8 @@ export function Stats() {
       </div>
       <h3 style={{ marginTop: 14 }}>Your leaks</h3>
       <LeaksList play={state.play} />
+      <h3 style={{ marginTop: 14 }}>What I keep asking about</h3>
+      <QuestionsLog play={state.play} />
       <h2>Lessons</h2>
       <div className="card-section">
         {LESSONS.filter((l) => l.available).map((l) => (

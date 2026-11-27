@@ -10,6 +10,7 @@
  *    of hand needs to win – with pictures where one helps.
  */
 import { type HandClass, type Rank, RANKS, RANK_NAMES, describeClass, combinations } from '../cards';
+import { chips } from './coachCard';
 import { type Chart, chartAction, getChart, type PreAction } from '../preflop';
 import type { Situation } from '../../data/ranges';
 import type { ChartPos, Pos } from '../../data/positions';
@@ -96,6 +97,8 @@ export interface PreflopWhyInput {
   behind: number;
   /** True when calling costs nothing (big blind, nobody raised). */
   free: boolean;
+  /** The big blind in chips, so text shows plain chip counts ("the 50 big blind"). */
+  bb: number;
 }
 
 export function preflopWhy(x: PreflopWhyInput): { why: string; steps: WorkingStep[] } {
@@ -165,9 +168,9 @@ function spotStep(x: PreflopWhyInput, chart: Chart): WorkingStep {
   if (x.situation === 'raise') {
     const share = chartShare(chart, 'play');
     return {
-      brief: x.pos === 'BB' ? `1bb already in, so calling is cheap – I play ${pct(share)} of hands here.` : `A raise usually means a good hand – I play only ${pct(share)} of hands here.`,
+      brief: x.pos === 'BB' ? `The big blind (${chips(x.bb)}) already in, so calling is cheap – I play ${pct(share)} of hands here.` : `A raise usually means a good hand – I play only ${pct(share)} of hands here.`,
       text: x.pos === 'BB'
-        ? `**The raise:** a raise usually means a good hand. I already have 1bb in, so calling is cheaper for me than for anyone else – that's why I play ${pct(share)} of hands here. But I'll act first on every later street, so the hands I keep need to hit the flop well and not be beaten by the same hand with a bigger card.`
+        ? `**The raise:** a raise usually means a good hand. I already have the big blind (${chips(x.bb)}) in, so calling is cheaper for me than for anyone else – that's why I play ${pct(share)} of hands here. But I'll act first on every later street, so the hands I keep need to hit the flop well and not be beaten by the same hand with a bigger card.`
         : `**The raise:** a raise usually means a good hand, and players in home games rarely raise with junk. To call I need a hand that's often ahead of theirs or can hit something big. That's only about ${pct(share)} of hands from here.`,
     };
   }

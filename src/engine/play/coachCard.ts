@@ -17,6 +17,7 @@ export type CardTemplate = 'hand-choice' | 'preflop-size' | 'draw' | 'made' | 'b
  * Current set (spec table): preflop-hand/{played-fold-hand,folded-playable,folded-free-check},
  * preflop-size/{too-big,too-small}, call-draw/{called-without-odds,folded-with-odds,raised-weak-draw},
  * call-made/{called-behind,folded-ahead,raised-wrongly}, bet-check/{checked-missed-bet,bet-should-check,folded-free-check},
+ * preflop-hand/played-wrong-way (added in the build: right hand, wrong action – e.g. a limp where the chart raises),
  * bet-size/{too-big,too-small}.
  */
 export type MistakePath = `${Leak}/${string}`;
@@ -29,8 +30,8 @@ export type Rich = string;
 
 export type WhyBlock =
   | { kind: 'p'; text: Rich }
-  /** `num` lists column indexes to right-align. Percent columns that are shares must total 100. */
-  | { kind: 'table'; head: string[]; rows: string[][]; num?: number[] }
+  /** `num` lists column indexes to right-align. `shares` lists the percent columns that are shares of a whole: each totals exactly 100. */
+  | { kind: 'table'; head: string[]; rows: string[][]; num?: number[]; shares?: number[] }
   /** Worked arithmetic, one line each, e.g. "0.82 × 0.82 × 0.89 ≈ 0.60 → about 6 times in 10". Built from the displayed (rounded) inputs. */
   | { kind: 'math'; lines: string[] }
   /** Small print, e.g. a stated model rule. */
