@@ -41,8 +41,10 @@ export type Tile = 'F' | 'C' | 'W' | 'L';
 export type Tone = 'beat' | 'flip' | 'ahead';
 
 export type CardVisual =
-  /** Rows of 10 "play it 10 times" tiles. Tile counts come from the same rounded number the caption uses. */
-  | { kind: 'tiles'; rows: { label: string; tiles: Tile[]; bad?: boolean }[]; legend: { tile: Tile; text: string }[] }
+  /** Rows of 10 "play it 10 times" tiles (or, with `grid`, one 10×10 block for "play it 100 times"). Tile counts come from the same rounded number the caption uses. */
+  | { kind: 'tiles'; rows: { label: string; tiles: Tile[]; bad?: boolean }[]; legend: { tile: Tile; text: string }[];
+      /** "Play it 100 times": 10 unlabelled rows of 10 drawn as one block (labels are ''). */
+      grid?: boolean }
   /** Stacked 100% bars (who calls you). Parts in each row total exactly 100. */
   | { kind: 'stack'; rows: { label: string; bad?: boolean; parts: { tone: Tone; pct: number; label?: string }[] }[] }
   /** Every unseen card, filled by how often it wins (0–1, already rounded to 2 dp). Ordered: best first. */

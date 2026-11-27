@@ -64,18 +64,36 @@ function needHave(need: MathResult, have: MathResult, haveBad: boolean): CardSec
   };
 }
 
-/** Ten plays of a call, from the printed win chance. */
-function tenPlays(x: Price, have: MathResult, extra?: string): CardSection {
-  const w = tens(have.printed);
-  const paid = productLine([chips(x.C), '10'], 0);
+/** How the call itself was graded, so the 100-plays caption can say why a losing call is still fine. */
+export interface CallGrade {
+  verdict: 'good' | 'ok' | 'mistake';
+  /** True when the call only pays because of later streets (free cards, bets when you hit). */
+  laterHelps: boolean;
+}
+
+/**
+ * A hundred plays of a call: the win count is the displayed percentage exactly (34% → 34 wins),
+ * so the money lines match the price and the win chance with no rounding to tenths.
+ */
+function hundredPlays(x: Price, have: MathResult, call: CallGrade): CardSection {
+  const w = Math.round(num(have.printed) * 100);
+  const paid = productLine([chips(x.C), '100'], 0);
   const won = productLine([String(w), chips(x.finalPot)], 0);
   const net = sumLine([{ factors: [won.printed] }, { sign: -1, factors: [paid.printed] }], 0);
-  const up = net.value >= 0;
+  const amt = net.printed.replace('−', '');
+  const result = net.value > 0 ? `Up ${amt}` : net.value < 0 ? `Down ${amt}` : 'Break even';
+  let extra = '';
+  if (net.value < 0 && call.verdict !== 'mistake') {
+    extra = call.laterHelps
+      ? ` On today’s price alone calling loses, but the later streets – free cards and bets when you hit – win more than that back, which is what makes calling ${call.verdict === 'good' ? 'right' : 'OK'}.`
+      : ' That’s close enough to break-even that calling and folding are both fine.';
+  }
+  const rows = Array.from({ length: 10 }, (_, r) => ({ label: '', tiles: Array.from({ length: 10 }, (_, i) => (r * 10 + i < w ? 'W' : 'L') as 'W' | 'L') }));
   return {
-    heading: 'Play it 10 times',
-    visual: { kind: 'tiles', rows: [{ label: 'call', tiles: tileRow(w, 'W', 'L'), bad: !up }], legend: [{ tile: 'W', text: `win the ${chips(x.finalPot)} pot` }, { tile: 'L', text: `lose your ${chips(x.C)}` }] },
-    caption: `You win ${timesIn10(w)}. You pay ${chips(x.C)} × 10 = ${paid.printed} and collect the ${chips(x.finalPot)} pot ${w === 0 ? 'no times' : w === 1 ? 'once' : `${w} times`} (${won.printed}). **${up ? 'Up' : 'Down'} ${net.printed.replace('−', '')}.**${extra ? ` ${extra}` : ''}`,
-    why: [p(`${pctOf(have.printed)} is ${w} time${w === 1 ? '' : 's'} in 10 (rounded). Each call costs ${chips(x.C)}; each win collects the whole ${chips(x.finalPot)} pot.`), math(paid, won, net)],
+    heading: 'Play it 100 times',
+    visual: { kind: 'tiles', grid: true, rows, legend: [{ tile: 'W', text: `win the ${chips(x.finalPot)} pot` }, { tile: 'L', text: `lose your ${chips(x.C)}` }] },
+    caption: `You win ${w} times in 100. You pay ${chips(x.C)} × 100 = ${paid.printed} and collect the ${chips(x.finalPot)} pot ${w === 0 ? 'no times' : w === 1 ? 'once' : `${w} times`} (${won.printed}). **${result}.**${extra}`,
+    why: [p(`${pctOf(have.printed)} is ${w} wins in 100. Each call costs ${chips(x.C)}; each win collects the whole ${chips(x.finalPot)} pot.`), math(paid, won, net)],
   };
 }
 
@@ -271,6 +289,7 @@ export function preflopSizeCard(b: CardBase, x: PreflopSizeInput): CoachCard {
 
 // ------------------------------------------------------------------ 3. calling with a draw
 export interface DrawInput extends Price {
+  call: CallGrade;
   path: MistakePath; who: string; bestLine: string;
   /** Every unseen card: its win share and what it makes for you ("a straight", "a pair of nines", "" for nothing). */
   cards: { card: Card; share: number; makes: string }[];
@@ -345,7 +364,7 @@ export function drawCard(b: CardBase, x: DrawInput): CoachCard {
   };
   const L = laterStreets(x, have);
   const sections: CardSection[] = [priceSection(x, need, x.who), deckSection, needHave(need, have, num(have.printed) < num(need.printed))];
-  sections.push(tenPlays(x, have));
+  sections.push(hundredPlays(x, have, x.call));
   const worthRows = [
     ...(L.free ? [{ label: 'Free river (sometimes)', value: L.free.value, text: signed(L.free.printed) }] : []),
     { label: 'A bet when you hit', value: L.implied.value, text: signed(L.implied.printed) },
@@ -397,6 +416,7 @@ function raiseSection(r: RaiseInfo, who: string): CardSection {
 
 // ------------------------------------------------------------------ 4. calling with a made hand
 export interface MadeInput extends Price {
+  call: CallGrade;
   path: MistakePath; who: string; bestLine: string; river: boolean;
   /** What they likely hold, by kind of hand, with your win chance against each. */
   groups: { label: string; w: number; eq: number }[];
@@ -427,7 +447,7 @@ export function madeCard(b: CardBase, x: MadeInput): CoachCard {
     },
     priceSection(x, need, x.who),
     needHave(need, have, num(have.printed) < num(need.printed)),
-    tenPlays(x, have),
+    hundredPlays(x, have, x.call),
   ];
   if (x.raise) sections.push(raiseSection(x.raise, x.who));
   const T: Record<string, [string, string, string]> = {
@@ -494,6 +514,9 @@ function worthSection(x: BetCheckInput, heading: string): { section: CardSection
   };
 }
 
+/** "Check: you win…" → "You win…": the RIGHT line already names the play. */
+const dropLead = (t: string) => { const r = t.replace(/^(Check|Bet[^:]*): /, ''); return r[0].toUpperCase() + r.slice(1); };
+
 export function betCheckCard(b: CardBase, x: BetCheckInput): CoachCard {
   const kind = x.path.split('/')[1];
   const { section, rm, cm } = worthSection(x, 'What each choice is worth');
@@ -527,7 +550,7 @@ export function betCheckCard(b: CardBase, x: BetCheckInput): CoachCard {
     'folded-free-check': ['Folded a free check', 'Checking cost nothing', 'You folded. The right play was to check – it was free.'],
   };
   const [ft, fs, title] = T[kind];
-  const right = kind === 'folded-free-check' ? '**Right play: check.** Never fold when checking costs nothing.' : `**Right play: ${x.bestLine.toLowerCase()}.** ${x.reason}`;
+  const right = kind === 'folded-free-check' ? '**Right play: check.** Never fold when checking costs nothing.' : `**Right play: ${x.bestLine.toLowerCase()}.** ${dropLead(x.reason)}`;
   return card('bet-check', 'bet-check', x.path, b, { flag: { title: ft, sub: fs }, title, sections, right });
 }
 

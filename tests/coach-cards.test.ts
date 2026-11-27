@@ -45,6 +45,23 @@ function gradeAndCheck(s: HandState, a: Action): Grade {
       const [need, have] = g.card.flag.sub.match(/\d+/g)!.map(Number);
       expect(have, `${g.card.path} ${g.card.spot}`).toBeLessThan(need);
     }
+    // "Play it 100 times": the win count is the displayed %, and the money's sign agrees with how the call was graded.
+    for (const c of [g.card, g.card.size]) {
+      const sec = c?.sections.find((x) => x.heading.startsWith('Play it'));
+      if (!c || !sec || (c.template !== 'draw' && c.template !== 'made')) continue;
+      expect(sec.heading).toBe('Play it 100 times');
+      const v = sec.visual!;
+      expect(v.kind === 'tiles' && v.grid && v.rows.length).toBe(10);
+      const nh = c.sections.find((x) => x.heading === 'Need vs have')!.visual!;
+      const havePct = nh.kind === 'bars' ? nh.rows[1].pct : -1;
+      expect(v.kind === 'tiles' && v.rows.flatMap((r) => r.tiles).filter((t) => t === 'W').length).toBe(havePct);
+      expect(sec.caption).toContain(`You win ${havePct} times in 100`);
+      const callV = analyse(s, SK).grade({ kind: 'call' }).verdict;
+      if (callV === 'mistake') expect(sec.caption, `${c.spot}`).toMatch(/\*\*Down /);
+      else if (/\*\*Down /.test(sec.caption)) expect(sec.caption, `${c.spot}`).toMatch(/later streets|break-even/);
+    }
+    // The RIGHT line never repeats the play as a prefix ("**Right play: check.** Check: …").
+    for (const c of [g.card, g.card.size]) if (c) expect(c.right).not.toMatch(/\*\* (Check|Bet[^:]*): /);
     // The headline is the worse of the two verdicts.
     expect(g.headline).toMatch(/^Mistake/);
   }
