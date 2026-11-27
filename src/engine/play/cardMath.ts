@@ -17,7 +17,18 @@ export function fmt(x: number, dp: number): string {
 /** A probability printed to 2 dp, e.g. 0.8234 → "0.82". */
 export const p2 = (x: number) => fmt(x, 2);
 /** Printed 2-dp probability → whole percent string, e.g. "0.61" → "61%". */
-export const pctOf = (printed: string) => `${Math.round(num(printed) * 100)}%`;
+/** "34%". A rate that is not 0 or 1 never prints as 0% or 100% (shown as "<1%" / ">99%"). */
+export const pctOf = (printed: string) => {
+  const v = num(printed), r = Math.round(v * 100);
+  return r >= 100 && v < 1 ? '>99%' : r <= 0 && v > 0 ? '<1%' : `${r}%`;
+};
+/** Probability to 2 dp, but never "1.00" or "0.00" unless it is exactly 1 or 0 (then 3 dp, capped at 0.999 / 0.001). */
+export const prob = (x: number): string => {
+  const s = fmt(x, 2);
+  if (x < 1 && s === '1.00') return fmt(x, 3) === '1.000' ? '0.999' : fmt(x, 3);
+  if (x > 0 && s === '0.00') return fmt(x, 3) === '0.000' ? '0.001' : fmt(x, 3);
+  return s;
+};
 
 /** Largest-remainder rounding: non-negative weights → integers that total exactly `total` (all zeros if no weight). */
 export function roundShares(weights: number[], total = 100): number[] {

@@ -12,7 +12,7 @@ import type { WorkingStep } from '../scenarios/types';
 import type { Leak } from './coach';
 import { STRENGTH_RANK, topShare } from './handread';
 import { type CardSection, type CardTemplate, type CardVisual, type CoachCard, type MistakePath, type Tone, type WhyBlock, chips } from './coachCard';
-import { type MathResult, divLine, fmt, num, p2, pctOf, productLine, roundShares, signed, sumLine, tens, tileRow, timesIn10 } from './cardMath';
+import { type MathResult, divLine, fmt, num, p2, pctOf, prob, productLine, roundShares, signed, sumLine, tens, tileRow, timesIn10 } from './cardMath';
 
 const TEMPLATE_CHIP: Record<CardTemplate, string> = {
   'hand-choice': 'Mistake · Which hands to play',
@@ -152,7 +152,7 @@ export interface PreflopSizeInput {
 
 /** Fold-rate maths for one size, from per-seat rates printed to 2 dp. */
 export function foldMath(folds: number[], to: number) {
-  const printed = folds.map(p2);
+  const printed = folds.map(prob);
   const all = printed.length > 1 ? productLine(printed, 2, { label: `at ${chips(to)}`, tail: (r) => `everyone folds ${timesIn10(tens(r))}` }) : { line: '', value: num(printed[0]), printed: printed[0] };
   return { printed, all };
 }
@@ -220,8 +220,8 @@ export function preflopSizeCard(b: CardBase, x: PreflopSizeInput): CoachCard {
       if (r && !s.note && !r.names.some((n) => n.includes('('))) r.names.push(nm); else rows.push({ names: [nm], s: fS.printed[i], m: fM.printed[i] });
     });
     const each = (r: { names: string[] }, v: string) => `${pctOf(v)}${r.names.length > 1 ? ' each' : ''}`;
-    const callS = sumLine(fS.printed.map((f) => ({ factors: [fmt(1 - num(f), 2)] })), 2, { label: `at ${S}`, tail: (r) => `${r} callers per hand` });
-    const callM = sumLine(fM.printed.map((f) => ({ factors: [fmt(1 - num(f), 2)] })), 2, { label: `at ${T}`, tail: (r) => `${r} callers per hand` });
+    const callS = sumLine(fS.printed.map((f) => ({ factors: [prob(1 - num(f))] })), 2, { label: `at ${S}`, tail: (r) => `${r} callers per hand` });
+    const callM = sumLine(fM.printed.map((f) => ({ factors: [prob(1 - num(f))] })), 2, { label: `at ${T}`, tail: (r) => `${r} callers per hand` });
     sections.push({
       heading: 'Play this spot 10 times',
       visual: { kind: 'tiles', rows: [{ label: S, tiles: tileRow(nS, 'F', 'C') }, { label: T, tiles: tileRow(nM, 'F', 'C'), bad: true }], legend: [{ tile: 'F', text: `everyone folds: you win the ${chips(x.potBefore)} in the pot` }, { tile: 'C', text: 'someone calls' }] },
