@@ -43,6 +43,8 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
    - They still have to apply their probe rule from `docs/play-spec.md`: about 80% of the coach's verdicts must look right to them.
    - Open items from the review are listed in that doc.
    - Remove this item once the probe is done and the feedback is handled.
+   - **Coach redesign in progress (2026-11-26):** mistake flags that pause the hand, one card per error type, chip counts, and an AI ask box whose questions are logged on the phone. Spec: `docs/coach-cards-spec.md`; clickable mockup: `docs/mockups/coach-flag.html`.
+   - **On or after 2026-12-11, ask the user about the Hermes link.** Rule agreed 2026-11-27: if they've copied the question log out twice, or wished Hermes had seen it, build the sync to their server (over Tailscale) and a weekly Telegram summary. Otherwise drop it. Remove this line once it's decided.
 1. **Possible follow-ups from v2** (spec `docs/v2-spec.md`, history in `CHANGELOG.md`; on 2026-11-16 the user confirmed the number pad and the pot-odds teaching on iPhone):
    - Count a near miss on a typed answer as a close call (e.g. 48% when about 44% is expected). Today `gradeAnswer` only returns right or mistake for typed answers.
    - Add the chip and bar pictures to full-hand steps that face a bet.

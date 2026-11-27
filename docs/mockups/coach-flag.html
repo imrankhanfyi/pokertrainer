@@ -1,0 +1,435 @@
+<title>Coach Flag Mockup</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one-screen table (seats → felt → your hand → buttons); a mistake pauses play with a flag, which opens a bottom sheet that leaves the table visible above. Tokens copied from the app's styles.css. */
+:root {
+  --bg: #f6f5f1; --surface: #ffffff; --surface-2: #efede7; --ink: #1c2321; --ink-2: #4d5652; --ink-3: #78817c;
+  --line: #dcd9d0; --accent: #1f5c4a; --accent-ink: #ffffff; --accent-soft: #dfece6;
+  --good: #1d6b45; --good-soft: #e1f1e7; --bad: #a3392b; --bad-soft: #f8e5e1; --close: #8a5a00; --close-soft: #fbefd0;
+  --felt: #e3ebe5; --felt-edge: #c9d7cd; --card-bg: #ffffff; --card-ink: #1c2321; --red: #b3261e;
+  --scrim: rgb(20 28 24 / 0.28);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 14px rgb(0 0 0 / 0.05);
+  --sheet-shadow: 0 -8px 30px rgb(0 0 0 / 0.18);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121614; --surface: #1b211e; --surface-2: #232a27; --ink: #eef2ef; --ink-2: #b9c2bd; --ink-3: #8c9590;
+  --line: #2f3833; --accent: #6fbf9f; --accent-ink: #0d1a14; --accent-soft: #1f3a2f;
+  --good: #7fd3a2; --good-soft: #193526; --bad: #f08f80; --bad-soft: #3d201c; --close: #f0c35a; --close-soft: #3a2f12;
+  --felt: #1a2a23; --felt-edge: #2b4237; --card-bg: #f4f2ec; --card-ink: #1c2321; --red: #b3261e;
+  --scrim: rgb(0 0 0 / 0.45); --shadow: 0 1px 2px rgb(0 0 0 / 0.4); --sheet-shadow: 0 -8px 30px rgb(0 0 0 / 0.6);
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121614; --surface: #1b211e; --surface-2: #232a27; --ink: #eef2ef; --ink-2: #b9c2bd; --ink-3: #8c9590;
+  --line: #2f3833; --accent: #6fbf9f; --accent-ink: #0d1a14; --accent-soft: #1f3a2f;
+  --good: #7fd3a2; --good-soft: #193526; --bad: #f08f80; --bad-soft: #3d201c; --close: #f0c35a; --close-soft: #3a2f12;
+  --felt: #1a2a23; --felt-edge: #2b4237; --card-bg: #f4f2ec; --card-ink: #1c2321; --red: #b3261e;
+  --scrim: rgb(0 0 0 / 0.45); --shadow: 0 1px 2px rgb(0 0 0 / 0.4); --sheet-shadow: 0 -8px 30px rgb(0 0 0 / 0.6);
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.app { height: 100%; display: flex; flex-direction: column; gap: 10px; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); max-width: 520px; margin: 0 auto; }
+.top { display: flex; align-items: center; gap: 8px; }
+.spot-tabs { display: flex; gap: 6px; flex: 1; min-width: 0; }
+.spot-tab { flex: 1; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 10px; font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spot-tab[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.hint { font-size: 13px; color: var(--ink-3); text-align: center; min-height: 18px; }
+
+/* Seats */
+.seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+.seat { text-align: center; font-size: 12px; line-height: 1.2; padding: 6px 2px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
+.seat b { display: block; font-size: 13px; }
+.seat .pos { color: var(--ink-3); font-size: 11px; }
+.seat .stk { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.seat.out { opacity: 0.4; }
+.seat.act { outline: 2px solid var(--accent); }
+.seat .did { display: block; margin-top: 3px; font-weight: 700; color: var(--accent); font-size: 11px; min-height: 13px; }
+
+/* Felt */
+.felt { position: relative; flex: 1; min-height: 120px; background: var(--felt); border: 2px solid var(--felt-edge); border-radius: 999px / 60%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.board { display: flex; gap: 6px; }
+.pot { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 15px; }
+.pot span { font-weight: 400; color: var(--ink-2); }
+.toast { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow); }
+
+/* Cards */
+.card { background: var(--card-bg); color: var(--card-ink); border-radius: 8px; border: 1px solid rgb(0 0 0 / 0.12); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; line-height: 1; box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+.card.r { color: var(--red); }
+.card.sm { width: 36px; height: 50px; font-size: 17px; }
+.card.xs { width: 26px; height: 36px; font-size: 13px; border-radius: 5px; }
+.card.lg { width: min(26vw, 108px); height: min(36vw, 150px); font-size: min(10vw, 42px); border-radius: 12px; }
+.card .s { font-size: 0.85em; margin-top: 2px; }
+
+/* Your hand + actions */
+.me { display: flex; gap: 12px; align-items: flex-end; }
+.me .cards { display: flex; gap: 6px; }
+.me .info { font-size: 13px; color: var(--ink-2); line-height: 1.3; }
+.me .info b { color: var(--ink); font-size: 15px; display: block; }
+.actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.act-btn { border: none; border-radius: 14px; padding: 14px 6px; font-weight: 700; font-size: 17px; background: var(--surface); box-shadow: var(--shadow); }
+.act-btn.primary { background: var(--accent); color: var(--accent-ink); }
+.act-btn:disabled { opacity: 0.45; cursor: default; }
+.sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.size-btn { border: 2px solid var(--accent); background: var(--surface); border-radius: 12px; padding: 10px 4px; font-weight: 700; color: var(--accent); }
+.size-btn small { display: block; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+
+/* Pause + flag */
+.scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 20; }
+.flag { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; width: min(calc(100% - 32px), 488px); background: var(--surface); border-radius: 18px; box-shadow: var(--sheet-shadow); padding: 14px 14px 12px; touch-action: none; border-top: 5px solid var(--bad); }
+.flag .paused { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.flag h2 { margin: 4px 0 2px; font-size: 20px; text-wrap: balance; }
+.flag p { margin: 0 0 12px; color: var(--ink-2); font-size: 15px; }
+.flag-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.btn { border: none; border-radius: 12px; padding: 12px 14px; font-weight: 700; background: var(--surface-2); }
+.btn.primary { background: var(--bad); color: var(--surface); }
+.swipe-note { text-align: center; font-size: 12px; color: var(--ink-3); margin-top: 8px; }
+
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: 66%; max-width: 520px; margin: 0 auto; background: var(--surface); border-radius: 20px 20px 0 0; box-shadow: var(--sheet-shadow); display: flex; flex-direction: column; transition: transform 0.25s ease; }
+.sheet-head { padding: 8px 16px 10px; touch-action: none; border-bottom: 1px solid var(--line); }
+.grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 8px; }
+.sheet-title { display: flex; align-items: flex-start; gap: 8px; }
+.sheet-title h2 { flex: 1; margin: 0; font-size: 19px; line-height: 1.25; text-wrap: balance; }
+.x { border: none; background: var(--surface-2); width: 32px; height: 32px; border-radius: 50%; font-size: 16px; flex: none; }
+.chip { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--bad-soft); color: var(--bad); margin-bottom: 6px; }
+.sheet-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 18px; }
+.sheet-body h3 { margin: 0 0 6px; font-size: 15px; }
+.cap { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
+.right { background: var(--good-soft); color: var(--ink); border-radius: 14px; padding: 12px 14px; }
+.right b { color: var(--good); }
+.sit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.sit .gap { width: 8px; }
+
+/* "Why is that true?" */
+details.why { margin-top: 8px; border-radius: 12px; background: var(--surface-2); }
+details.why summary { cursor: pointer; padding: 10px 12px; font-size: 14px; font-weight: 700; color: var(--accent); list-style: none; }
+details.why summary::-webkit-details-marker { display: none; }
+details.why summary::before { content: "▸ "; }
+details.why[open] summary::before { content: "▾ "; }
+.why-body { padding: 0 12px 12px; font-size: 14px; color: var(--ink-2); display: flex; flex-direction: column; gap: 8px; }
+.why-body p { margin: 0; }
+.why-body .math { font-variant-numeric: tabular-nums; color: var(--ink); background: var(--surface); border-radius: 8px; padding: 8px 10px; }
+.why-body table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+.why-body th, .why-body td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.why-body th { color: var(--ink-3); font-weight: 600; }
+.why-body td.n, .why-body th.n { text-align: right; }
+.why-body .fine { font-size: 12px; color: var(--ink-3); }
+
+/* Visuals */
+.cmp { display: grid; grid-template-columns: 52px 1fr; gap: 8px 10px; align-items: center; font-variant-numeric: tabular-nums; }
+.cmp .lbl { font-weight: 700; font-size: 14px; }
+.cmp .lbl.bad { color: var(--bad); }
+.tiles { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.tile { aspect-ratio: 1; max-width: 100%; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.tile.f { background: var(--surface-2); color: var(--ink-3); }
+.tile.c { background: var(--accent-soft); color: var(--accent); }
+.tile.w { background: var(--good-soft); color: var(--good); }
+.tile.l { background: var(--bad-soft); color: var(--bad); }
+.tile.p { background: var(--close-soft); color: var(--close); }
+.tile.z { background: var(--surface-2); color: var(--ink-3); font-weight: 400; }
+.deck .tile.w { background: linear-gradient(to top, var(--good) 90%, var(--surface-2) 90%); color: var(--surface); }
+.deck .tile.p { background: linear-gradient(to top, var(--close) 20%, var(--surface-2) 20%); color: var(--close); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.bar { height: 22px; border-radius: 6px; background: var(--surface-2); position: relative; overflow: hidden; }
+.bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--accent); }
+.bar.bad > span { background: var(--bad); }
+.bar em { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 13px; font-weight: 700; color: var(--ink); }
+.stack { display: flex; height: 26px; border-radius: 6px; overflow: hidden; font-size: 11px; font-weight: 700; }
+.stack > div { display: flex; align-items: center; justify-content: center; white-space: nowrap; overflow: hidden; }
+.stack .s-beat { background: var(--bad-soft); color: var(--bad); }
+.stack .s-flip { background: var(--close-soft); color: var(--close); }
+.stack .s-ahead { background: var(--good-soft); color: var(--good); }
+.slice { display: flex; height: 30px; border-radius: 8px; overflow: hidden; font-size: 12px; font-weight: 700; }
+.slice > div { display: flex; align-items: center; justify-content: center; }
+.slice .mine { background: var(--bad); color: var(--surface); }
+.slice .rest { background: var(--surface-2); color: var(--ink-2); }
+.small-print { font-size: 13px; color: var(--ink-3); margin: 0; }
+.ask { display: flex; flex-direction: column; gap: 8px; }
+.ask-box { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; background: var(--bg); color: var(--ink); resize: vertical; }
+.ask-btn { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+@media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
+@media (max-height: 640px) { .card.lg { width: 72px; height: 100px; font-size: 30px; } .act-btn { padding: 11px 6px; } }
+</style>
+
+<div class="app">
+  <div class="top">
+    <div class="spot-tabs" role="group" aria-label="Mockup spot">
+      <button class="spot-tab" id="tab-a" aria-pressed="true">1 · Raise size</button>
+      <button class="spot-tab" id="tab-b" aria-pressed="false">2 · Calling a draw</button>
+    </div>
+  </div>
+  <div class="hint" id="hint"></div>
+  <div class="seats" id="seats"></div>
+  <div class="felt" id="felt">
+    <div class="board" id="board"></div>
+    <div class="pot" id="pot"></div>
+  </div>
+  <div class="me">
+    <div class="cards" id="mycards"></div>
+    <div class="info" id="myinfo"></div>
+  </div>
+  <div class="actions" id="actions"></div>
+  <div class="sizes" id="sizes" hidden></div>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+
+<div class="flag" id="flag" hidden role="dialog" aria-labelledby="flag-title">
+  <div class="paused">Hand paused</div>
+  <h2 id="flag-title"></h2>
+  <p id="flag-sub"></p>
+  <div class="flag-row">
+    <button class="btn primary" id="flag-open">See why</button>
+    <button class="btn" id="flag-skip" aria-label="Skip and keep playing">Skip ✕</button>
+  </div>
+  <div class="swipe-note">or swipe down to skip</div>
+</div>
+
+<div class="sheet" id="sheet" hidden role="dialog" aria-labelledby="sheet-h">
+  <div class="sheet-head" id="sheet-head">
+    <div class="grabber"></div>
+    <div class="sheet-title">
+      <div style="flex:1;min-width:0"><span class="chip" id="sheet-chip"></span><h2 id="sheet-h"></h2></div>
+      <button class="x" id="sheet-x" aria-label="Close and keep playing">✕</button>
+    </div>
+  </div>
+  <div class="sheet-body" id="sheet-body"></div>
+</div>
+
+<!-- Card A: QQ under the gun at Card Club (25/50), raised to 500 (10bb). Numbers from the engine's bot model (continueMap, level-3 bots) and a QQ-vs-callers simulation. -->
+<template id="card-a">
+  <div class="sit">You <span class="card xs">Q<span class="s">♣</span></span><span class="card xs r">Q<span class="s">♦</span></span><span class="gap"></span>First to act · blinds 25/50</div>
+  <section>
+    <h3>Play this spot 10 times</h3>
+    <div class="cmp">
+      <div class="lbl">150</div><div class="tiles" aria-label="At 150: everyone folds about 3 times in 10, someone calls about 7 times"><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile c">C</div><div class="tile c">C</div><div class="tile c">C</div><div class="tile c">C</div><div class="tile c">C</div><div class="tile c">C</div><div class="tile c">C</div></div>
+      <div class="lbl bad">500</div><div class="tiles" aria-label="At 500: everyone folds about 8 times in 10, someone calls about 2 times"><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile f">F</div><div class="tile c">C</div><div class="tile c">C</div></div>
+    </div>
+    <div class="legend"><span><i style="background:var(--surface-2)"></i>F – everyone folds: you win the 75 blinds</span><span><i style="background:var(--accent-soft)"></i>C – someone calls</span></div>
+    <p class="cap">At 500 you nearly always win just 75. With queens you <b>want</b> callers – they’re the ones who pay you.</p>
+    <details class="why"><summary>Why is that true?</summary><div class="why-body">
+      <p>Each of the five players decides on their own. To call, they have to put in your raise, so the bigger the raise, the better the hand they need.</p>
+      <table>
+        <tr><th>Player</th><th class="n">folds to 150</th><th class="n">folds to 500</th></tr>
+        <tr><td>Ava · Ben · Cal</td><td class="n">82% each</td><td class="n">96% each</td></tr>
+        <tr><td>Dee (small blind)</td><td class="n">89%</td><td class="n">98%</td></tr>
+        <tr><td>Eli (big blind, 50 already in)</td><td class="n">72%</td><td class="n">94%</td></tr>
+      </table>
+      <p>Everyone folds only if <b>each</b> player folds, so you multiply their chances:</p>
+      <div class="math">150: 0.82 × 0.82 × 0.82 × 0.89 × 0.72 ≈ 0.35 → about 1 time in 3<br>500: 0.96 × 0.96 × 0.96 × 0.98 × 0.94 ≈ 0.8 → about 8 times in 10</div>
+      <p class="fine">How much tighter they get against a big raise is a rule built into these bots, set to play like logical players: against 500 they call with about a quarter as many hands as against a normal raise.</p>
+    </div></details>
+  </section>
+  <section>
+    <h3>Who calls you</h3>
+    <div class="cmp">
+      <div class="lbl">150</div><div class="stack" aria-label="At 150: 5% of callers beat you, 7% are a coin flip, 88% you're way ahead of"><div class="s-beat" style="width:5%"></div><div class="s-flip" style="width:7%"></div><div class="s-ahead" style="width:88%">you’re way ahead</div></div>
+      <div class="lbl bad">500</div><div class="stack" aria-label="At 500: 24% of callers beat you, 16% are a coin flip, 60% you're way ahead of"><div class="s-beat" style="width:24%">beat you</div><div class="s-flip" style="width:16%">flip</div><div class="s-ahead" style="width:60%">you’re way ahead</div></div>
+    </div>
+    <p class="cap">At 150, 1 caller in 20 has you beat. At 500 it’s 1 in 4. So when someone calls, you end up winning about <b>70%</b> at 150 but only <b>61%</b> at 500.</p>
+    <details class="why"><summary>Why is that true?</summary><div class="why-body">
+      <p>Here is everyone who calls 500, and how queens do against each:</p>
+      <table>
+        <tr><th>They have</th><th class="n">share of callers</th><th class="n">your queens win</th></tr>
+        <tr><td>A-A or K-K</td><td class="n">24%</td><td class="n">19%</td></tr>
+        <tr><td>A-K or Q-Q</td><td class="n">16%</td><td class="n">55%</td></tr>
+        <tr><td>J-J down to 7-7, A-Q, A-J</td><td class="n">60%</td><td class="n">79%</td></tr>
+      </table>
+      <p>Your overall chance is the average, weighted by how often you meet each:</p>
+      <div class="math">0.24 × 0.19 + 0.16 × 0.55 + 0.60 × 0.79 ≈ 0.61 → 61%<br>(at 150: 0.05 × 0.19 + 0.07 × 0.56 + 0.88 × 0.74 ≈ 0.70 → 70%)</div>
+      <p>At 150 the same aces and kings still call, but so do about 40 kinds of weaker hand – A-J, K-Q, small pairs and the like – and you crush those. They dilute the aces and kings down to 1 caller in 20.</p>
+      <p class="fine">“Win” means: if you both see all five cards with no more betting, how often your queens end up the best hand. Worked out by dealing the rest of the cards thousands of times.</p>
+    </div></details>
+  </section>
+  <div class="right"><b>Right play: raise to 150</b> (3 big blinds). Use the same size with every hand you raise, so nobody can read your cards from it.</div>
+  <p class="small-print">You chose to play the hand – that part was right. Only the size was off.</p>
+  <section class="ask">
+    <h3>Ask about this hand</h3>
+    <textarea class="ask-box" rows="2" placeholder="e.g. Why would A-K call 500 but A-Q fold?"></textarea>
+    <button class="btn ask-btn" type="button">Ask</button>
+    <p class="small-print">Answered by your AI with this hand’s numbers. Your question is saved so we can see what keeps coming up.</p>
+  </section>
+</template>
+
+<!-- Card B: 9♠8♠ on Q♦J♣3♥ at Card Club (25/50), Cal bets 375 into 375. Per-card win shares from the engine's one-card-ahead count against Cal's range. -->
+<template id="card-b">
+  <div class="sit">You <span class="card xs">9<span class="s">♠</span></span><span class="card xs">8<span class="s">♠</span></span><span class="gap"></span>Board <span class="card xs r">Q<span class="s">♦</span></span><span class="card xs">J<span class="s">♣</span></span><span class="card xs r">3<span class="s">♥</span></span></div>
+  <section>
+    <h3>What the call costs</h3>
+    <div class="slice" aria-label="Your 375 is a third of the 1,125 final pot"><div class="mine" style="width:33.3%">you 375</div><div class="rest" style="width:66.7%">pot + their bet 750</div></div>
+    <p class="cap">You put in 375 of a 1,125 pot, so you need to win <b>1 time in 3</b> (33%) just to break even.</p>
+  </section>
+  <section>
+    <h3>The 47 cards that could come next</h3>
+    <div class="tiles deck" aria-label="47 cards, each filled by how often it wins: 4 tens about 90% each, 3 nines and 3 eights about 20% each, 37 cards never">
+      <div class="tile w">T</div><div class="tile w">T</div><div class="tile w">T</div><div class="tile w">T</div><div class="tile p">9</div><div class="tile p">9</div><div class="tile p">9</div><div class="tile p">8</div><div class="tile p">8</div><div class="tile p">8</div>
+      <div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div>
+      <div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div>
+      <div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div>
+      <div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div><div class="tile z"></div>
+    </div>
+    <div class="legend"><span><i style="background:var(--good)"></i>a straight – nearly full: wins 9 times in 10</span><span><i style="background:var(--close)"></i>a pair – a fifth full: wins 1 time in 5</span><span><i style="background:var(--surface-2)"></i>nothing</span></div>
+    <p class="cap">Each card is filled in by how often it wins. Four tens are almost 4 full cards. Six pair cards at a fifth each add up to only about 1 more. Together that’s about <b>5 winning cards out of 47</b> – roughly 10%.</p>
+    <details class="why"><summary>Why is that true?</summary><div class="why-body">
+      <p><b>Why 47?</b> 52 cards, minus your 2 and the 3 on the board. You can’t see Cal’s cards, so they still count as cards that could come.</p>
+      <p><b>Not every useful card is a sure win.</b> Count each one by how often it wins:</p>
+      <table>
+        <tr><th>Next card</th><th class="n">how many</th><th class="n">wins</th><th class="n">worth</th></tr>
+        <tr><td>a ten – makes 8-9-10-J-Q</td><td class="n">4</td><td class="n">91%</td><td class="n">3.6</td></tr>
+        <tr><td>a nine – a pair of nines</td><td class="n">3</td><td class="n">20%</td><td class="n">0.6</td></tr>
+        <tr><td>an eight – a pair of eights</td><td class="n">3</td><td class="n">22%</td><td class="n">0.7</td></tr>
+        <tr><td>anything else</td><td class="n">37</td><td class="n">never</td><td class="n">0</td></tr>
+      </table>
+      <div class="math">3.6 + 0.6 + 0.7 = 4.9 winning cards<br>4.9 ÷ 47 ≈ 0.10 → about 10%</div>
+      <p>A ten isn’t a sure win because Cal sometimes makes a bigger straight (A-K does it).</p><p>A pair of nines or eights is a weak hand on this board: anyone holding a queen, a jack or a bigger pair beats it. Cal raised first and then bet the whole pot, so most of the time Cal has at least that. Your pair only wins when Cal has nothing, which from how Cal has bet is about 1 time in 5.</p>
+      <p><b>Shortcut:</b> one card out of 47 is about 2%. Count your winning cards and double: about 5 cards → about 10%.</p>
+    </div></details>
+  </section>
+  <section>
+    <h3>Need vs have</h3>
+    <div class="cmp">
+      <div class="lbl">need</div><div class="bar"><span style="width:33%"></span><em>33%</em></div>
+      <div class="lbl bad">have</div><div class="bar bad"><span style="width:10%"></span><em style="left:calc(10% + 8px)">10%</em></div>
+    </div>
+  </section>
+  <section>
+    <h3>Play it 10 times</h3>
+    <div class="tiles" aria-label="Win once, lose nine times"><div class="tile w">W</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div><div class="tile l">L</div></div>
+    <p class="cap">You pay 375 × 10 = 3,750 and collect the 1,125 pot once. <b>Down 2,625.</b></p>
+    <p class="small-print">Later streets help a little – a free river sometimes (+50 a call) and a bet when you hit (+55) – but you’d need +255 to break even.</p>
+  </section>
+  <div class="right"><b>Right play: fold.</b> A gutshot can’t pay a pot-sized bet.</div>
+  <section class="ask">
+    <h3>Ask about this hand</h3>
+    <textarea class="ask-box" rows="2" placeholder="e.g. Why would A-K call 500 but A-Q fold?"></textarea>
+    <button class="btn ask-btn" type="button">Ask</button>
+    <p class="small-print">Answered by your AI with this hand’s numbers. Your question is saved so we can see what keeps coming up.</p>
+  </section>
+</template>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const RED = new Set(['♥', '♦']);
+const card = (r, s, size) => `<span class="card ${size}${RED.has(s) ? ' r' : ''}">${r}<span class="s">${s}</span></span>`;
+
+const SPOTS = {
+  a: {
+    hint: 'Your turn. Try Raise → 500 (the mistake), or 150.',
+    seats: [['Ava', 'HJ', '5,000'], ['Ben', 'CO', '5,000'], ['Cal', 'BTN', '5,000'], ['Dee', 'SB', '4,975', 'posts 25'], ['Eli', 'BB', '4,950', 'posts 50']],
+    board: [], pot: 'Pot 75', mine: [['Q', '♣'], ['Q', '♦']], info: '<b>You · first to act</b>Stack 5,000',
+    actions: [['Fold', 'fold'], ['Call 50', 'limp'], ['Raise…', 'raise', true]],
+    sizes: [['150', 'standard', 'cont'], ['250', '', 'other'], ['500', '', 'big']],
+    results: {
+      fold: { note: 'Not in this mockup – try Raise' },
+      limp: { note: 'Not in this mockup – try Raise' },
+      other: { note: 'Not in this mockup – try 150 or 500' },
+      cont: { cont: true },
+      big: { flag: ['Raise too big', '500 vs the standard 150. With queens you want callers.'], chip: 'Mistake · Raise size', title: '500 is too big. Standard is 150.', tpl: 'card-a' },
+    },
+  },
+  b: {
+    hint: 'Flop. Cal bets 375 into 375. Try Call (the mistake), or Fold.',
+    seats: [['Ava', 'SB', '4,975', '', true], ['Ben', 'BB', '4,950', '', true], ['Cal', 'UTG', '4,475', 'bets 375', false, true], ['Dee', 'HJ', '5,000', '', true], ['Eli', 'CO', '5,000', '', true]],
+    board: [['Q', '♦'], ['J', '♣'], ['3', '♥']], pot: 'Pot 375 <span>+ Cal’s bet 375</span>', mine: [['9', '♠'], ['8', '♠']], info: '<b>You · Button</b>Stack 4,850<br>Gutshot – a ten makes a straight',
+    actions: [['Fold', 'cont'], ['Call 375', 'call', true], ['Raise…', 'raise']],
+    sizes: null,
+    results: {
+      cont: { cont: true },
+      raise: { note: 'Not in this mockup – try Call' },
+      call: { flag: ['Called without the odds', 'You needed to win 1 time in 3. Your gutshot wins about 1 in 10.'], chip: 'Mistake · Calling with a draw', title: 'You called. The right play was to fold.', tpl: 'card-b' },
+    },
+  },
+};
+
+let spot = 'a', busy = false, toastTimer = 0;
+
+function render() {
+  const s = SPOTS[spot];
+  $('tab-a').setAttribute('aria-pressed', spot === 'a'); $('tab-b').setAttribute('aria-pressed', spot === 'b');
+  $('hint').textContent = s.hint;
+  $('seats').innerHTML = s.seats.map(([n, p, stk, did, out, act]) => `<div class="seat${out ? ' out' : ''}${act ? ' act' : ''}"><b>${n}</b><span class="pos">${p}</span><div class="stk">${stk}</div><span class="did">${did || (out ? 'folded' : '')}</span></div>`).join('');
+  $('board').innerHTML = s.board.map(([r, su]) => card(r, su, 'sm')).join('');
+  $('pot').innerHTML = s.pot;
+  $('mycards').innerHTML = s.mine.map(([r, su]) => card(r, su, 'lg')).join('');
+  $('myinfo').innerHTML = s.info;
+  $('actions').innerHTML = s.actions.map(([l, id, primary]) => `<button class="act-btn${primary ? ' primary' : ''}" data-act="${id}">${l}</button>`).join('');
+  $('sizes').hidden = true;
+  $('sizes').innerHTML = s.sizes ? s.sizes.map(([l, sub, id]) => `<button class="size-btn" data-act="${id}">${l}<small>${sub || '&nbsp;'}</small></button>`).join('') : '';
+  setButtons(true);
+}
+
+function setButtons(on) { document.querySelectorAll('.act-btn, .size-btn').forEach((b) => { b.disabled = !on; }); }
+
+function toast(text) {
+  clearTimeout(toastTimer);
+  document.querySelector('.toast')?.remove();
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  $('felt').appendChild(t);
+  toastTimer = setTimeout(() => t.remove(), 2200);
+}
+
+function act(id) {
+  if (busy) return;
+  const s = SPOTS[spot];
+  if (id === 'raise' && s.sizes) { $('sizes').hidden = !$('sizes').hidden; return; }
+  const r = s.results[id];
+  if (!r) return;
+  if (r.note) { toast(r.note); return; }
+  if (r.cont) { setButtons(false); $('sizes').hidden = true; toast('Hand continues…'); setTimeout(render, 1600); return; }
+  // A mistake: pause the hand and raise the flag.
+  busy = true; setButtons(false); $('sizes').hidden = true;
+  $('flag-title').textContent = '⚑ ' + r.flag[0];
+  $('flag-sub').textContent = r.flag[1];
+  $('scrim').hidden = false; $('flag').hidden = false;
+  $('flag').style.transform = 'translateX(-50%)';
+  $('sheet-chip').textContent = r.chip;
+  $('sheet-h').textContent = r.title;
+  $('sheet-body').innerHTML = '';
+  $('sheet-body').appendChild($(r.tpl).content.cloneNode(true));
+  const back = document.createElement('button');
+  back.className = 'btn'; back.style.width = '100%'; back.textContent = 'Back to the hand';
+  back.onclick = resume; $('sheet-body').appendChild(back);
+  $('flag-open').focus();
+}
+
+function openSheet() {
+  $('flag').hidden = true;
+  $('sheet').hidden = false; $('sheet').style.transform = 'translateY(0)';
+  $('sheet-body').scrollTop = 0;
+  $('scrim').hidden = true; // keep the table visible above the sheet for comparison
+}
+
+function resume() {
+  $('flag').hidden = true; $('sheet').hidden = true; $('scrim').hidden = true;
+  busy = false;
+  toast('Hand continues…');
+  setTimeout(render, 1600);
+}
+
+// Swipe down to dismiss (flag and sheet header).
+function swipeable(el, target, base, onDismiss) {
+  let y0 = null, dy = 0;
+  el.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) return; y0 = e.clientY; dy = 0; target.style.transition = 'none'; el.setPointerCapture(e.pointerId); });
+  el.addEventListener('pointermove', (e) => { if (y0 === null) return; dy = Math.max(0, e.clientY - y0); target.style.transform = `${base} translateY(${dy}px)`; });
+  const end = () => { if (y0 === null) return; y0 = null; target.style.transition = ''; if (dy > 80) onDismiss(); else target.style.transform = base; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+swipeable($('flag'), $('flag'), 'translateX(-50%)', resume);
+swipeable($('sheet-head'), $('sheet'), 'translateY(0)', resume);
+
+$('flag-open').onclick = openSheet;
+$('flag-skip').onclick = resume;
+$('sheet-x').onclick = resume;
+document.addEventListener('click', (e) => { if (e.target.closest('.ask-btn')) toast('Mockup: in the app this goes to your AI'); });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) act(b.dataset.act); });
+$('tab-a').onclick = () => { if (busy) resume(); spot = 'a'; render(); };
+$('tab-b').onclick = () => { if (busy) resume(); spot = 'b'; render(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && busy) resume(); });
+render();
+</script>
