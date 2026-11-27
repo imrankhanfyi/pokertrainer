@@ -1,5 +1,7 @@
 # Play mode – live hands with a coach (spec and decision record)
 
+**Being redesigned (2026-11-27):** where the coach lives and when it speaks are replaced by mistake flags and coach cards. See `docs/coach-cards-spec.md` (draft).
+
 Status: built on branch `play-mode` (2026-11-20), merged to `main` and deployed on 2026-11-21 at the user's request. Their 80% probe and further feedback are still to come.
 
 ## Why

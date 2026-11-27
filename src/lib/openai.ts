@@ -24,7 +24,7 @@ Rules:
 
 export interface ChatMsg { role: 'user' | 'assistant'; content: string }
 
-export function scenarioMessage(facts: Record<string, string>, extra: { yourAnswer: string; recommended: string; explanation: string; closeNote?: string; reasoning?: string; grade?: 'right' | 'close' | 'mistake' }): string {
+export function scenarioMessage(facts: Record<string, string>, extra: { yourAnswer: string; recommended: string; explanation: string; closeNote?: string; reasoning?: string; grade?: 'right' | 'close' | 'mistake'; /** Free-form question from the student (ask mode). */ question?: string }): string {
   const lines = Object.entries(facts).filter(([, v]) => v).map(([k, v]) => `- ${k.replace(/_/g, ' ')}: ${v}`);
   const strip = (s: string) => s.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2').replace(/\[\[([^\]]+)\]\]/g, '$1').replace(/\*\*/g, '');
   return [
@@ -36,7 +36,9 @@ export function scenarioMessage(facts: Record<string, string>, extra: { yourAnsw
     `- app's explanation: ${strip(extra.explanation)}`,
     extra.closeNote ? `- app's note: ${strip(extra.closeNote)}` : '',
     '',
-    extra.reasoning?.trim()
+    extra.question?.trim()
+      ? `The student asks: ${extra.question.trim()}`
+      : extra.reasoning?.trim()
       ? extra.grade === 'close'
         ? `I chose "${extra.yourAnswer}" because: "${extra.reasoning.trim()}". That was graded a close call (also reasonable). Why does the app prefer the other answer?`
         : `I chose "${extra.yourAnswer}" because: "${extra.reasoning.trim()}". Why isn't that right here?`

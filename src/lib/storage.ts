@@ -1,7 +1,7 @@
 import type { Format } from '../data/positions';
 import type { Grade, SkillId } from '../engine/scenarios/types';
 import type { Provider } from './openai';
-import type { Leak, Verdict } from '../engine/play/coach';
+import { LEAK_LABEL, type Leak, type Verdict } from '../engine/play/coach';
 import { LEVELS, START_COOKIES } from '../engine/play/stakes';
 
 export const STATE_KEY = 'holdem-coach:state:v1';
@@ -29,6 +29,10 @@ export interface Settings {
   playBlind: boolean;
 }
 
+/** A question the student asked from a mistake card. `sent` is for a later sync that only sends unsent entries. */
+export interface QuestionEntry { id: string; at: string; leak: Leak; path: string; spot: string; text: string; sent: boolean }
+export const MAX_QUESTIONS = 500;
+
 export type LeakStats = { good: number; ok: number; mistake: number; recent: number[] };
 
 /** Play mode: bankroll, the table you're sitting at, and the coach's tally of your decisions. */
@@ -41,9 +45,11 @@ export interface PlayState {
   bestLevel: number;
   handsPlayed: number;
   leaks: Partial<Record<Leak, LeakStats>>;
+  /** Questions asked from mistake cards (latest 500). */
+  questions: QuestionEntry[];
 }
 
-export const defaultPlay = (): PlayState => ({ cookies: START_COOKIES, dollars: 0, table: null, bestLevel: 0, handsPlayed: 0, leaks: {} });
+export const defaultPlay = (): PlayState => ({ cookies: START_COOKIES, dollars: 0, table: null, bestLevel: 0, handsPlayed: 0, leaks: {}, questions: [] });
 
 export interface AppState {
   version: 2;
@@ -132,7 +138,27 @@ function normalisePlay(x: unknown): PlayState {
         recent: Array.isArray(v?.recent) ? v!.recent.slice(-20).map((n) => (n ? 1 : 0)) : [],
       }]),
     ),
+    questions: normaliseQuestions(o.questions),
   };
+}
+
+function normaliseQuestions(x: unknown): QuestionEntry[] {
+  if (!Array.isArray(x)) return [];
+  const out: QuestionEntry[] = [];
+  for (const e of x) {
+    if (!e || typeof e !== 'object') continue;
+    const q = e as Record<string, unknown>;
+    if (typeof q.id !== 'string' || !q.id || typeof q.at !== 'string' || typeof q.text !== 'string' || !q.text.trim()) continue;
+    if (typeof q.leak !== 'string' || !Object.prototype.hasOwnProperty.call(LEAK_LABEL, q.leak)) continue;
+    out.push({ id: q.id, at: q.at, leak: q.leak as Leak, path: typeof q.path === 'string' ? q.path : '', spot: typeof q.spot === 'string' ? q.spot : '', text: q.text, sent: q.sent === true });
+  }
+  return out.slice(-MAX_QUESTIONS);
+}
+
+/** Add a question to the log (newest last, capped). */
+export function logQuestion(p: PlayState, e: Omit<QuestionEntry, 'id' | 'at' | 'sent'>): PlayState {
+  const id = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  return { ...p, questions: [...p.questions, { ...e, id, at: new Date().toISOString(), sent: false }].slice(-MAX_QUESTIONS) };
 }
 
 /** Tally one coached decision. `recent` keeps 1 for good/ok and 0 for a mistake (last 20). */

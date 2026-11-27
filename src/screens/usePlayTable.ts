@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type Card, classOf, seededRng, type Rng } from '../engine/cards';
 import { type Analysis, type Grade, analyse, sizeLeak } from '../engine/play/coach';
+import { chips } from '../engine/play/coachCard';
 import { chooseBotAction, skillFor } from '../engine/play/bots';
 import { applyAction, legalActions, nextButton, startHand } from '../engine/play/table';
 import type { Action, HandState, Legal, LoggedAction, Street } from '../engine/play/types';
@@ -16,40 +17,39 @@ export const BOT_FAST_MS = 60;
 /** One coached decision. `state` is the hand as it stood when you acted (for "Explain more"). */
 export interface Decision { analysis: Analysis; action: Action; grade: Grade; hand: string; hole: [Card, Card]; state: HandState }
 
-export const fmtBB = (chips: number, bb: number): string => `${+(chips / bb).toFixed(1)}bb`;
 
 /** Short word for a logged action ("Raise 6bb", "Call", "All-in"). */
-export function actionTag(e: LoggedAction, bb: number): string {
+export function actionTag(e: LoggedAction): string {
   if (e.allIn && e.kind !== 'fold' && e.kind !== 'check') return 'All-in';
   switch (e.kind) {
     case 'fold': return 'Fold';
     case 'check': return 'Check';
     case 'call': return 'Call';
-    case 'bet': return `Bet ${fmtBB(e.to, bb)}`;
-    case 'raise': return `Raise ${fmtBB(e.to, bb)}`;
+    case 'bet': return `Bet ${chips(e.to)}`;
+    case 'raise': return `Raise ${chips(e.to)}`;
     default: return '';
   }
 }
 
-function logLine(name: string, you: boolean, e: LoggedAction, bb: number): string {
+function logLine(name: string, you: boolean, e: LoggedAction): string {
   const v = (verb: string) => (you ? verb : `${verb}s`);
-  if (e.allIn && e.kind !== 'fold' && e.kind !== 'check') return `${name} ${you ? 'are' : 'is'} all-in for ${fmtBB(e.to, bb)}`;
+  if (e.allIn && e.kind !== 'fold' && e.kind !== 'check') return `${name} ${you ? 'are' : 'is'} all-in for ${chips(e.to)}`;
   switch (e.kind) {
     case 'fold': return `${name} ${v('fold')}`;
     case 'check': return `${name} ${v('check')}`;
-    case 'call': return `${name} ${v('call')} ${fmtBB(e.added, bb)}`;
-    case 'bet': return `${name} ${v('bet')} ${fmtBB(e.to, bb)}`;
-    case 'raise': return `${name} ${v('raise')} to ${fmtBB(e.to, bb)}`;
+    case 'call': return `${name} ${v('call')} ${chips(e.added)}`;
+    case 'bet': return `${name} ${v('bet')} ${chips(e.to)}`;
+    case 'raise': return `${name} ${v('raise')} to ${chips(e.to)}`;
     default: return '';
   }
 }
 
-function newLines(prev: HandState, next: HandState, bb: number): string[] {
+function newLines(prev: HandState, next: HandState): string[] {
   const out: string[] = [];
   for (const e of next.log.slice(prev.log.length)) {
     if (e.kind === 'post') continue;
     const p = next.players[e.seat];
-    const t = logLine(p.isHero ? 'You' : p.name, p.isHero, e, bb);
+    const t = logLine(p.isHero ? 'You' : p.name, p.isHero, e);
     if (t) out.push(t);
   }
   if (next.street !== prev.street && next.toAct !== null) out.push(`– ${next.street[0].toUpperCase()}${next.street.slice(1)} –`);
@@ -76,6 +76,8 @@ export function usePlayTable(table: Table) {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [log, setLog] = useState<string[]>([]);
   const [leaveAfter, setLeaveAfter] = useState(false);
+  // A flagged mistake: your action is held (not yet applied) until the flag or card is dismissed.
+  const [held, setHeld] = useState<{ next: HandState; decision: Decision } | null>(null);
   // Skip ahead: bots play fast until the street changes (the next card), it's your turn, or the hand ends.
   const [skipFrom, setSkipFrom] = useState<{ handNo: number; street: Street } | null>(null);
   const botsActing = !!hand && hand.toAct !== null && hand.toAct !== 0;
@@ -86,6 +88,7 @@ export function usePlayTable(table: Table) {
   const legal: Legal | null = hand && hand.toAct === 0 ? legalActions(hand) : null;
 
   const deal = useCallback(() => {
+    setHeld(null);
     const stacks = [table.stack, ...botStacks.current.map((x) => (x < 40 * bb ? BUY_IN_BB * bb : x))];
     setDecisions([]);
     setLog([]);
@@ -102,11 +105,11 @@ export function usePlayTable(table: Table) {
       const seat = hand.toAct!;
       const a = chooseBotAction(hand, seat, legalActions(hand), skill, rng.current!);
       const next = applyAction(hand, a);
-      setLog((l) => [...l, ...newLines(hand, next, bb)]);
+      setLog((l) => [...l, ...newLines(hand, next)]);
       setHand(next);
     }, fast ? BOT_FAST_MS : BOT_DELAY_MS);
     return () => clearTimeout(t);
-  }, [hand, skill, bb, fast]);
+  }, [hand, skill, fast]);
 
   // Hand over: carry the stack, count the hand, move the button.
   useEffect(() => {
@@ -123,16 +126,26 @@ export function usePlayTable(table: Table) {
     if (!hand || !analysis) return;
     const grade = analysis.grade(a);
     const hole = hand.players[0].hole;
-    setDecisions((d) => [...d, { analysis, action: a, grade, hand: classOf(hole[0], hole[1]), hole, state: hand }]);
+    const decision: Decision = { analysis, action: a, grade, hand: classOf(hole[0], hole[1]), hole, state: hand };
+    setDecisions((d) => [...d, decision]);
     update((s) => {
       let p = recordDecision(s.play, grade.leak, grade.verdict);
       if (grade.size) p = recordDecision(p, sizeLeak(analysis.street), grade.size.verdict);
       return { ...s, play: p };
     });
     const next = applyAction(hand, a);
-    setLog((l) => [...l, ...newLines(hand, next, bb)]);
-    setHand(next);
-  }, [hand, analysis, update, bb]);
+    setLog((l) => [...l, ...newLines(hand, next)]);
+    // Play blind: no flags during the hand (the cards are reviewed when it ends).
+    if (grade.card && !state.settings.playBlind) setHeld({ next, decision });
+    else setHand(next);
+  }, [hand, analysis, update, state.settings.playBlind]);
+
+  /** Dismiss the flag or card: apply the held action and the hand carries on. */
+  const resume = useCallback(() => {
+    if (!held) return;
+    setHand(held.next);
+    setHeld(null);
+  }, [held]);
 
   const bank = { cookies: state.play.cookies, dollars: state.play.dollars };
   const avail = bankFor(bank, level);
@@ -162,12 +175,12 @@ export function usePlayTable(table: Table) {
   const topUpCost = full - table.stack;
 
   return {
-    level, bb, hand, finished, analysis, legal, decisions, log, leaveAfter,
+    level, bb, hand, finished, held: held?.decision ?? null, resume, analysis, legal, decisions, log, leaveAfter,
     act, deal, leave,
     toggleLeave: () => setLeaveAfter((x) => !x),
     /** Tap the table: bots finish this street quickly. Does nothing on your turn or between hands. */
     skip: () => { if (hand && botsActing) setSkipFrom({ handNo: hand.handNo, street: hand.street }); },
-    canSkip: botsActing && !fast,
+    canSkip: botsActing && !fast && !held,
     busted: finished && table.stack <= 0,
     canRebuy: canSit(bank, level),
     rebuy,

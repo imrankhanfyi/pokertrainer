@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 
 const SIZES = [
   { name: 'se', viewport: { width: 375, height: 667 } },
-  { name: '15', viewport: { width: 390, height: 844 } },
+  { name: '15', viewport: { width: 393, height: 852 } },
   { name: 'promax', viewport: { width: 430, height: 932 } },
 ];
 const PAGES = [
@@ -76,19 +76,19 @@ async function smallTargets(page) {
 
 const browser = await webkit.launch();
 let failures = 0;
-/** Play table: pairs of seats / board / pot whose boxes overlap (they're all positioned by %). */
+/** Play table: seats stay in their row, board and pot stay inside the felt and apart from each other. */
 async function tableOverlaps(page) {
   return page.evaluate(() => {
-    const els = [...document.querySelectorAll('.pt-seat, .pt-board, .pt-pot')];
-    const name = (e) => (e.classList.contains('pt-seat') ? `seat:${e.querySelector('.pt-name b')?.textContent}` : e.className);
-    const r = els.map((e) => e.getBoundingClientRect());
-    const wrap = document.querySelector('.pt-wrap')?.getBoundingClientRect();
     const out = [];
-    for (let i = 0; i < r.length; i++) {
-      if (wrap && (r[i].top < wrap.top - 8 || r[i].bottom > wrap.bottom + 8)) out.push(`${name(els[i])} outside the table`);
-      for (let j = i + 1; j < r.length; j++) {
-        const a = r[i], b = r[j];
-        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${name(els[i])} × ${name(els[j])}`);
+    const felt = document.querySelector('.pt-felt')?.getBoundingClientRect();
+    const board = document.querySelector('.pt-board')?.getBoundingClientRect();
+    const pot = document.querySelector('.pt-pot')?.getBoundingClientRect();
+    if (felt && board && (board.top < felt.top - 1 || board.bottom > felt.bottom + 1)) out.push('board outside the felt');
+    if (felt && pot && (pot.top < felt.top - 1 || pot.bottom > felt.bottom + 1)) out.push('pot outside the felt');
+    if (board && pot && board.top < pot.bottom - 1 && pot.top < board.bottom - 1 && board.left < pot.right && pot.left < board.right) out.push('board × pot');
+    for (const e of document.querySelectorAll('.pt-seat')) {
+      for (const c of e.querySelectorAll('.pt-name, .pt-tag, .pt-pos, .pt-stack')) {
+        if (c.scrollWidth > c.clientWidth + 1) out.push(`seat ${e.querySelector('.pt-name b')?.textContent}: "${c.textContent}" is cut off`);
       }
     }
     return out;
@@ -175,86 +175,182 @@ for (const scheme of ['light', 'dark']) {
       await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-lesson${l}-table.png`, fullPage: true });
     }
 
-    // Play mode: sit at the Cookie Jar, check the coach's read, act, check the verdict card,
-    // open Explain more (mocked), and finish a hand to see the result banner.
+    // Play mode (one-screen table, mistake flag, coach card, play blind). The mistake is made on purpose:
+    // all-in before the flop is always graded a mistake (size, or hand), so it always raises a flag.
+    // Table view must never scroll: scrollHeight <= innerHeight.
+    const tag = `${scheme}/${size.name}`;
+    const noScroll = async (where) => {
+      const m = await page.evaluate(() => ({ sh: document.scrollingElement.scrollHeight, ih: window.innerHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+      if (m.sh > m.ih + 1) { failures++; console.log(`✗ ${tag}/play ${where}: page scrolls (${m.sh} > ${m.ih})`); }
+      if (m.sw > m.iw) { failures++; console.log(`✗ ${tag}/play ${where}: horizontal overflow ${m.sw} > ${m.iw}`); }
+    };
+    const shot = (name, full = false) => page.screenshot({ path: `layout-shots/${tag.replace('/', '-')}-play-${name}.png`, fullPage: full });
+    const heroTurn = page.locator('.pm-actions .btn.primary');
+    const handOver = page.getByRole('button', { name: /^(Next hand|Rebuy|Not enough to rebuy|Back to lobby)/ });
+    const nextHand = page.getByRole('button', { name: 'Next hand' });
+    const skip = page.getByRole('button', { name: 'Skip ahead to the next card' });
+    /** Wait for the hero's turn (calling through hands that end first). Returns false if it never comes. */
+    /** Calling or checking can also be a graded mistake: skip any flag so the hand carries on. */
+    const skipFlag = async () => {
+      if (await page.locator('.cc-flag').isVisible()) { await page.getByRole('button', { name: 'Skip and keep playing' }).click(); return true; }
+      return false;
+    };
+    const toHeroTurn = async () => {
+      for (let i = 0; i < 400; i++) {
+        if (await skipFlag()) continue;
+        if (await heroTurn.isVisible() && await heroTurn.isEnabled()) return true;
+        if (await nextHand.isVisible()) await nextHand.click();
+        else if (await skip.isVisible()) await skip.click();
+        await page.waitForTimeout(150);
+      }
+      return false;
+    };
+    /** Raise… → All-in chip → confirm. Always a graded mistake before the flop. */
+    const allIn = async () => {
+      await page.getByRole('button', { name: /^(Raise|Bet)…$/ }).click();
+      await page.locator('.pm-size', { hasText: 'All-in' }).click();
+      await page.locator('.pm-confirm').click();
+    };
+    let skips = 0;
     await page.goto(base + '#/play');
     await page.getByRole('button', { name: /Cookie Jar/ }).click();
-    const heroTurn = page.locator('.pm-actions .btn.primary');
-    const nextHand = page.getByRole('button', { name: 'Next hand' });
-    let acted = false;
-    let skips = 0;
-    for (let i = 0; i < 400 && !acted; i++) {
-      if (await nextHand.isVisible()) { await nextHand.click(); continue; }
-      if (await heroTurn.isVisible()) {
-        await page.locator('.pm-facts').waitFor();
-        const tap = await smallTargets(page);
-        for (const t of tap) smallReport.set(`play-table: ${t.replace(/\d+x\d+$/, '')}`, t);
-        const ov = await tableOverlaps(page);
-        if (ov.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps: ${ov.join(', ')}`); }
-        if (size.name === 'se') tableHeight = Math.round((await page.locator('.pt-wrap').boundingBox()).height);
-        await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-read.png`, fullPage: true });
-        await heroTurn.click();
-        acted = true;
-        break;
-      }
-      await page.waitForTimeout(250);
-    }
-    if (!acted) { failures++; console.log(`✗ ${scheme}/${size.name}/play: never reached the hero's turn`); }
+    if (!(await toHeroTurn())) { failures++; console.log(`✗ ${tag}/play: never reached the hero's turn`); }
     else {
-      await page.locator('.pm-headline').first().waitFor({ timeout: 5000 });
-      const chartBtn = page.getByRole('button', { name: 'See the whole chart' });
-      if (await chartBtn.first().isVisible()) await chartBtn.first().click();
-      const pw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      if (pw) { failures++; console.log(`✗ ${scheme}/${size.name}/play verdict: overflow`); }
-      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-verdict.png`, fullPage: true });
-      await page.getByRole('button', { name: /Explain more/ }).first().click();
-      await page.locator('.chat-note').waitFor({ timeout: 5000 });
-      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-explain.png` });
+      await page.waitForTimeout(300);
+      for (const t of await smallTargets(page)) smallReport.set(`play-table: ${t.replace(/\d+x\d+$/, '')}`, t);
+      const ov = await tableOverlaps(page);
+      if (ov.length) { failures++; console.log(`✗ ${tag}/play table overlaps: ${ov.join(', ')}`); }
+      await noScroll('hero turn');
+      if (size.name === 'se') tableHeight = Math.round((await page.locator('.pt-wrap').boundingBox()).height);
+      await shot('table');
+      // Facts button: the coach's read in a sheet.
+      await page.getByRole('button', { name: /^Facts/ }).click();
+      await page.locator('.pm-step').first().waitFor();
+      await shot('facts');
       await page.keyboard.press('Escape');
-      // Finish the hand by checking/calling. A bust shows "Rebuy" instead of "Next hand".
-      const handOver = page.getByRole('button', { name: /^(Next hand|Rebuy|Not enough to rebuy|Back to lobby)/ });
-      // Tap the table to skip ahead whenever the bots are acting: it must reach the next card,
-      // the hero's turn or the end of the hand within 2s (normal pace is 700ms per bot).
-      const skip = page.getByRole('button', { name: 'Skip ahead to the next card' });
-      const boardCount = () => page.locator('.pt-board .pcard').count();
-      for (let i = 0; i < 400; i++) {
-        if (await handOver.first().isVisible()) break;
-        if (await heroTurn.isVisible()) await heroTurn.click();
-        else if (await skip.isVisible()) {
-          const before = await boardCount();
+      // Sizes open: still one screen.
+      await page.getByRole('button', { name: /^(Raise|Bet)…$/ }).click();
+      await page.waitForTimeout(150);
+      await noScroll('sizes open');
+      await shot('sizes');
+      await page.getByRole('button', { name: /^(Raise|Bet)…$/ }).click();
+      // The mistake.
+      await allIn();
+      await page.locator('.cc-flag').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(350);
+      await shot('flag');
+      await noScroll('flag');
+      // Paused: buttons disabled, no skip, and the bots don't move for 1.8s (longer than a bot's 700ms turn).
+      const seatsBefore = await page.locator('.pt-seats').innerText();
+      const enabled = await page.locator('.pm-actions .btn:enabled').count();
+      await page.waitForTimeout(1800);
+      const seatsAfter = await page.locator('.pt-seats').innerText();
+      if (enabled || seatsBefore !== seatsAfter || (await skip.count())) { failures++; console.log(`✗ ${tag}/play: hand not paused behind the flag (enabled buttons ${enabled}, skip ${await skip.count()}, table moved ${seatsBefore !== seatsAfter})`); }
+      // See why → card, table visible above.
+      await page.getByRole('button', { name: 'See why' }).click();
+      await page.locator('.cc-sheet').waitFor();
+      await page.waitForTimeout(400);
+      const sheet = await page.locator('.cc-sheet').boundingBox();
+      const vh = page.viewportSize().height;
+      if (Math.abs(sheet.height / vh - 0.66) > 0.03 || (await page.locator('.cc-scrim').count())) { failures++; console.log(`✗ ${tag}/play card: sheet is ${Math.round((sheet.height / vh) * 100)}% tall or a scrim is showing`); }
+      await noScroll('card open');
+      await shot('card');
+      // Open every "Why is that true?", scroll through, and check nothing is wider than the sheet.
+      for (const d of await page.locator('.cc-why').all()) await d.locator('summary').click();
+      const wide = await page.evaluate(() => { const b = document.querySelector('.cc-sheet-body'); return b.scrollWidth - b.clientWidth; });
+      if (wide > 1) { failures++; console.log(`✗ ${tag}/play card: content ${wide}px wider than the sheet`); }
+      await page.locator('.cc-sheet-body').evaluate((e) => { e.scrollTop = e.scrollHeight / 2; });
+      await shot('card-mid');
+      await page.locator('.cc-sheet-body').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await shot('card-end');
+      // Ask about this hand (OpenAI mocked).
+      await page.getByLabel('Ask about this hand', { exact: true }).fill('Why not call?');
+      await page.getByRole('button', { name: 'Ask', exact: true }).click();
+      await page.locator('.cc-sheet .chat-note').waitFor({ timeout: 5000 });
+      await page.locator('.cc-sheet-body').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await shot('card-ask');
+      await page.getByRole('button', { name: 'Back to the hand' }).click();
+      if (await page.locator('.cc-sheet, .cc-flag').count()) { failures++; console.log(`✗ ${tag}/play: card didn't close`); }
+      // The hand resumes and finishes (all-in: the bots just play it out; tap the table to skip).
+      for (let i = 0; i < 400 && !(await handOver.first().isVisible()); i++) {
+        if (await skip.isVisible()) {
+          const before = await page.locator('.pt-board .pcard').count();
           await skip.click();
           let moved = false;
           for (let k = 0; k < 20 && !moved; k++) {
             await page.waitForTimeout(100);
-            moved = (await handOver.first().isVisible()) || (await heroTurn.isVisible()) || (await boardCount()) !== before;
+            moved = (await handOver.first().isVisible()) || (await heroTurn.isVisible()) || (await page.locator('.pt-board .pcard').count()) !== before;
           }
-          if (moved) skips++;
-          else { failures++; console.log(`✗ ${scheme}/${size.name}/play: skip didn't advance within 2s`); break; }
+          if (moved) skips++; else { failures++; console.log(`✗ ${tag}/play: skip didn't advance within 2s`); break; }
         }
         await page.waitForTimeout(200);
       }
-      if (!(await handOver.first().isVisible())) { failures++; console.log(`✗ ${scheme}/${size.name}/play: hand never finished`); }
-      // Play on (calling everything) until a hand ends with five board cards, checking the table each time.
+      if (!(await handOver.first().isVisible())) { failures++; console.log(`✗ ${tag}/play: hand never finished after the card`); }
+      else {
+        await noScroll('result');
+        await page.locator('.pm-logd summary').click();
+        await noScroll('result with log');
+        await shot('result');
+      }
+      // Skip ✕ on a second flag, then keep playing (checking/calling) until a hand ends on a full board.
+      if (await nextHand.isVisible()) await nextHand.click();
+      if (await toHeroTurn()) {
+        await allIn();
+        await page.locator('.cc-flag').waitFor({ timeout: 5000 });
+        await page.getByRole('button', { name: 'Skip and keep playing' }).click();
+        if (await page.locator('.cc-flag').count()) { failures++; console.log(`✗ ${tag}/play: Skip didn't dismiss the flag`); }
+      }
       for (let h = 0; h < 8; h++) {
-        const ov = await tableOverlaps(page);
-        if (ov.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps at hand end: ${ov.join(', ')}`); break; }
-        if ((await page.locator('.pt-board .pcard').count()) === 5) { riverChecked++; break; }
-        const nh = page.getByRole('button', { name: 'Next hand' });
-        if (!(await nh.isVisible())) break;
-        await nh.click();
-        for (let i = 0; i < 300; i++) {
-          if (await nh.isVisible()) break;
+        for (let i = 0; i < 300 && !(await nextHand.isVisible()); i++) {
           const ov2 = await tableOverlaps(page);
-          if (ov2.length) { failures++; console.log(`✗ ${scheme}/${size.name}/play table overlaps mid-hand: ${ov2.join(', ')}`); break; }
-          if (await heroTurn.isVisible()) await heroTurn.click();
+          if (ov2.length) { failures++; console.log(`✗ ${tag}/play table overlaps mid-hand: ${ov2.join(', ')}`); break; }
+          if (await skipFlag()) continue;
+          if (await heroTurn.isVisible() && await heroTurn.isEnabled()) await heroTurn.click();
           else if (await skip.isVisible()) await skip.click();
           await page.waitForTimeout(150);
         }
+        if (!(await nextHand.isVisible())) break;
+        if ((await page.locator('.pt-board .pcard').count()) === 5) { riverChecked++; await noScroll('result, full board'); await shot('result-river'); break; }
+        await nextHand.click();
       }
       totalSkips += skips;
-      await page.screenshot({ path: `layout-shots/${scheme}-${size.name}-play-result.png`, fullPage: true });
-      const rw = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-      if (rw) { failures++; console.log(`✗ ${scheme}/${size.name}/play result: overflow`); }
+
+      // Play blind: no flags in the hand; "Review N mistakes" when it ends.
+      for (let i = 0; i < 300 && !(await handOver.first().isVisible()); i++) {
+        if (await skipFlag()) continue;
+        if (await heroTurn.isVisible() && await heroTurn.isEnabled()) await heroTurn.click();
+        else if (await skip.isVisible()) await skip.click();
+        await page.waitForTimeout(150);
+      }
+      // A bust shows "Back to lobby"; otherwise the top-bar Leave works between hands.
+      await shot('before-leave');
+      const lobby = page.getByRole('button', { name: 'Back to lobby' });
+      if (await lobby.isVisible()) await lobby.click(); else await page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await page.getByRole('checkbox', { name: 'Play blind' }).check();
+      await page.getByRole('button', { name: /Cookie Jar/ }).click();
+      if (!(await toHeroTurn())) { failures++; console.log(`✗ ${tag}/play blind: never reached the hero's turn`); }
+      else {
+        await noScroll('blind hero turn');
+        if (await page.getByRole('button', { name: /^Facts/ }).count()) { failures++; console.log(`✗ ${tag}/play blind: Facts button shown`); }
+        await allIn();
+        await page.waitForTimeout(500);
+        if (await page.locator('.cc-flag').count()) { failures++; console.log(`✗ ${tag}/play blind: a flag appeared mid-hand`); }
+        for (let i = 0; i < 400 && !(await handOver.first().isVisible()); i++) {
+          if (await skip.isVisible()) await skip.click();
+          await page.waitForTimeout(200);
+        }
+        const review = page.getByRole('button', { name: /^Review \d+ mistake/ });
+        if (!(await review.isVisible())) { failures++; console.log(`✗ ${tag}/play blind: no Review button at hand end`); }
+        else {
+          await noScroll('blind result');
+          await shot('blind-result');
+          await review.click();
+          await page.locator('.cc-sheet').waitFor();
+          await page.waitForTimeout(400);
+          await shot('blind-card');
+          await page.getByRole('button', { name: /^(Done|Next)$/ }).click();
+        }
+      }
     }
 
     // Glossary sheet from a lesson link.
@@ -271,5 +367,5 @@ console.log(`\nUndersized tap targets (<44px), excluding chart cells, inline glo
 console.log(smallReport.size ? [...smallReport.values()].map((s) => '  ' + s).join('\n') : '  none');
 console.log(`Play skip-ahead taps that advanced: ${totalSkips}`);
 console.log(`Play table height at 375px: ${tableHeight}px; hands checked with a full 5-card board: ${riverChecked} of 6 runs`);
-console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/390/430px in light and dark; drill → feedback → Explain more works; Play: read → verdict → Explain more → hand result');
+console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/393/430px in light and dark; drill → feedback → Explain more works; Play: table never scrolls, flag pauses the hand, card + ask, skip, play blind review');
 process.exit(failures ? 1 : 0);

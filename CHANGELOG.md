@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-27 – Play mode: mistake flags and coach cards (merged and deployed)
+The user found the coach panel hard to take in while playing ("visually confusing… not really 'taking in' any of the coach feedback") and asked for a flag on mistakes that opens a visual + maths explanation. Spec: `docs/coach-cards-spec.md`; mockup: `docs/mockups/coach-flag.html`.
+- **One-screen table** in plain chip counts (no bb); the coach panel and hand log are gone from the table (log is in the end-of-hand summary). An ⓘ button shows the facts before you act.
+- **Mistake flag** pauses the hand before your action is applied; See why / Skip ✕ / swipe down. Good and fine decisions get no flag. Play blind: no flags; "Review N mistakes" when the hand ends.
+- **Coach cards** (`src/engine/play/coachCards.ts`, contract `coachCard.ts`): 17 mistake paths in 6 templates, each figure with "Why is that true?" working built from the printed numbers (tests re-check every sum and product). Calling cards use "play it 100 times"; the draw card fills all 47 next cards by how often each wins.
+- **Engine fixes:** headline shows the worse of decision and size verdicts; per-seat fold rates replace "102% of hands"; caller equity cached per hand pair (~9,700 deals) instead of 500 deals; every out shown, not only those over 20%; near-certain folds print as ">99%"; coach text speaks to "you".
+- **Ask box** on mistake cards (inline chat, ask mode); each question is logged on the phone (even without a key) and listed in Progress under "What I keep asking about", with Copy my questions.
+- Not reachable yet: `bet-size/too-small`. Open: the user's 10-second check on real cards and the earlier 80% verdict check; possible 3:2 felt on tall phones.
+
 ## 2026-11-21 – Play mode merged to `main` and deployed
 The user asked to ship `play-mode` so they can try it on the live app and send more feedback. Their 80%-looks-right probe (`docs/play-spec.md`) is still to come.
 

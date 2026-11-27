@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { type AppState, loadState, requestPersistentStorage, saveState } from '../lib/storage';
+import { type AppState, type QuestionEntry, loadState, logQuestion as logQ, requestPersistentStorage, saveState } from '../lib/storage';
 
 interface Ctx {
   state: AppState;
   update: (fn: (s: AppState) => AppState) => void;
   replace: (s: AppState) => void;
+  /** Log a question asked from a mistake card (Play mode). */
+  logQuestion: (e: Omit<QuestionEntry, 'id' | 'at' | 'sent'>) => void;
 }
 
 const StateCtx = createContext<Ctx | null>(null);
@@ -21,7 +23,8 @@ export function StateProvider({ children }: { children: ReactNode }) {
   }, [state.settings.theme, state.settings.fourColor]);
   const update = useCallback((fn: (s: AppState) => AppState) => setState(fn), []);
   const replace = useCallback((s: AppState) => setState(s), []);
-  const v = useMemo(() => ({ state, update, replace }), [state, update, replace]);
+  const logQuestion = useCallback((e: Omit<QuestionEntry, 'id' | 'at' | 'sent'>) => setState((s) => ({ ...s, play: logQ(s.play, e) })), []);
+  const v = useMemo(() => ({ state, update, replace, logQuestion }), [state, update, replace, logQuestion]);
   return <StateCtx.Provider value={v}>{children}</StateCtx.Provider>;
 }
 

@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import type { WorkingStep, WorkingVisual } from '../engine/scenarios/types';
+import { chips } from '../engine/play/coachCard';
 import { PlayingCard, Rich } from './components';
 
-const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+const fmtBBn = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+/** `bb` (the trainer: big blinds, "bb" suffix) or `chips` (Play mode: plain counts, no suffix). */
+export type Units = 'bb' | 'chips';
+const fmtFor = (u: Units) => (u === 'chips' ? chips : fmtBBn);
+const sfx = (u: Units) => (u === 'chips' ? '' : 'bb');
+
 
 function CardsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'cards' }> }) {
   let k = 0;
@@ -24,7 +30,8 @@ function CardsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'cards' }> }) {
   );
 }
 
-function ChipsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'chips' }> }) {
+function ChipsVisual({ v, u }: { v: Extract<WorkingVisual, { kind: 'chips' }>; u: Units }) {
+  const fmt = fmtFor(u);
   const total = v.parts.reduce((s, p) => s + p.bb, 0) || 1;
   return (
     <div className="wk-visual" role="img" aria-label={`${v.parts.map((p) => `${p.label} ${fmt(p.bb)}`).join(', ')}; total ${fmt(total)}`}>
@@ -37,7 +44,7 @@ function ChipsVisual({ v }: { v: Extract<WorkingVisual, { kind: 'chips' }> }) {
       </div>
       <div className="wk-legend">
         {v.parts.map((p, i) => <span key={i} className={p.mine ? 'mine' : ''}><i />{p.label} {fmt(p.bb)}</span>)}
-        <b>= {fmt(total)}bb</b>
+        <b>= {fmt(total)}{sfx(u)}</b>
       </div>
     </div>
   );
@@ -78,7 +85,8 @@ function LadderVisual({ v }: { v: Extract<WorkingVisual, { kind: 'ladder' }> }) 
   );
 }
 
-function SliceVisual({ v }: { v: Extract<WorkingVisual, { kind: 'slice' }> }) {
+function SliceVisual({ v, u }: { v: Extract<WorkingVisual, { kind: 'slice' }>; u: Units }) {
+  const fmt = fmtFor(u);
   const total = v.mine + v.others.reduce((s, p) => s + p.bb, 0) || 1;
   const minePct = (v.mine / total) * 100;
   return (
@@ -98,13 +106,14 @@ function SliceVisual({ v }: { v: Extract<WorkingVisual, { kind: 'slice' }> }) {
       <div className="wk-legend">
         <span className="mine"><i />Your call {fmt(v.mine)}</span>
         {v.others.map((p, i) => <span key={i}><i />{p.label} {fmt(p.bb)}</span>)}
-        <b>= {fmt(total)}bb</b>
+        <b>= {fmt(total)}{sfx(u)}</b>
       </div>
     </div>
   );
 }
 
-function TilesVisual({ v }: { v: Extract<WorkingVisual, { kind: 'tiles' }> }) {
+function TilesVisual({ v, u }: { v: Extract<WorkingVisual, { kind: 'tiles' }>; u: Units }) {
+  const fmt = fmtFor(u);
   const loses = v.n - 1;
   const lost = loses * v.lose;
   const verdict = Math.abs(v.win - lost) < 1e-9 ? 'exactly even' : 'about even';
@@ -122,13 +131,13 @@ function TilesVisual({ v }: { v: Extract<WorkingVisual, { kind: 'tiles' }> }) {
 }
 
 /** One working visual; also used by lessons. */
-export function WorkingVisualView({ v }: { v: WorkingVisual }) {
+export function WorkingVisualView({ v, units = 'bb' }: { v: WorkingVisual; units?: Units }) {
   switch (v.kind) {
     case 'cards': return <CardsVisual v={v} />;
-    case 'chips': return <ChipsVisual v={v} />;
+    case 'chips': return <ChipsVisual v={v} u={units} />;
     case 'bars': return <BarsVisual v={v} />;
-    case 'slice': return <SliceVisual v={v} />;
-    case 'tiles': return <TilesVisual v={v} />;
+    case 'slice': return <SliceVisual v={v} u={units} />;
+    case 'tiles': return <TilesVisual v={v} u={units} />;
     case 'ladder': return <LadderVisual v={v} />;
   }
 }
