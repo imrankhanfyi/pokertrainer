@@ -1,6 +1,6 @@
 # Play mode – mistake flags and coach cards (spec, draft for review)
 
-Status: **approved 2026-11-27** (the user answered the six open questions; see Decisions). Building on branch `coach-cards`. The engine → UI contract is `src/engine/play/coachCard.ts`. Mockup: `docs/mockups/coach-flag.html` (published privately as an artifact for the user's phone).
+Status: **approved, built, merged and deployed 2026-11-27.** Waiting on the user's phone test. The engine → UI contract is `src/engine/play/coachCard.ts`. Mockup: `docs/mockups/coach-flag.html` (published privately as an artifact for the user's phone).
 
 This replaces the decisions in `docs/play-spec.md` about where the coach lives ("a panel below the betting area") and what it shows before you act. Everything else in that doc still stands.
 
