@@ -51,7 +51,7 @@ export interface Grade {
   verdict: Verdict; headline: string; why: string; leak: Leak;
   size?: { verdict: Verdict; text: string; /** Shown by default; '' hides the note (the size is fine and the options already show it). */ brief?: string; /** Which way the size is off, when it isn't good. */ dir?: 'too-big' | 'too-small' };
   /** One picture under the verdict. */ visual?: WorkingVisual;
-  /** The mistake card: set whenever `verdict` or `size.verdict` is 'mistake'. When both are, this is the decision card and `card.size` holds the size card. */
+  /** The mistake card: set whenever `verdict` or `size.verdict` is 'mistake'. A size is only graded when the decision itself wasn't a mistake, so a card never says both "don't raise" and "raise bigger". */
   card?: CoachCard;
 }
 export const sizeLeak = (street: Street): Leak => (street === 'preflop' ? 'preflop-size' : 'bet-size');
@@ -438,7 +438,9 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
       let verdict = vOf(pa);
       if (pa === 'fold' && legal.toCall === 0) verdict = 'mistake';
       if (pa === 'call' && legal.toCall === 0 && action === 'fold') verdict = 'good';
-      const size = pa === 'raise' && a.to != null ? sizeGrade(a.to) : undefined;
+      // The size only matters when raising was right: if the right play was to check, call or fold,
+      // grading the size too would tell you both "don't raise" and "raise bigger".
+      const size = pa === 'raise' && a.to != null && verdict !== 'mistake' ? sizeGrade(a.to) : undefined;
       const did = pa === 'raise' ? `raised to ${chips(a.to ?? 0)}` : pa === 'call' ? (legal.toCall === 0 ? 'checked' : 'called') : 'folded';
       const sizeBad = size?.verdict === 'mistake' && verdict !== 'mistake';
       const headline = sizeBad
@@ -723,6 +725,8 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
           ? { verdict: 'good', text: `${chips(a.to)} is a normal raise – about 3× their bet.` }
           : { verdict: ratio >= 0.5 && ratio <= 2.2 ? 'ok' : 'mistake', dir: ratio < 0.7 ? 'too-small' : 'too-big', text: ratio < 0.7 ? `${chips(a.to)} is a small raise – it gives them a cheap price to call. About 3× their bet (${chips(3 * s.currentBet)}) is normal.` : `${chips(a.to)} is a big raise – only better hands continue against it. About 3× their bet (${chips(3 * s.currentBet)}) is normal.` };
       }
+      // As preflop: no size grade when raising itself was the wrong play.
+      if (verdict === 'mistake') size = undefined;
       const sizeBad = size?.verdict === 'mistake' && verdict !== 'mistake';
       const headline = sizeBad ? `Mistake – you ${did}; about ${chips(3 * s.currentBet)} (3× their bet) is the normal size.`
         : verdict === 'good' ? `Good – you ${did}.` : verdict === 'ok' ? `Fine – you ${did}.` : `Mistake – you ${did}; an expert would ${bestLine.toLowerCase()}.`;

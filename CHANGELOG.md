@@ -8,7 +8,8 @@ From the user's phone test of the coach cards (over-cautious coach, confusing sc
 - **Postflop maths:** bet and raise EV credit draws to the river and fold equity (semi-bluffs, raises with draws); multiway bet EV counts only who calls; facing a bet multiway uses equity vs everyone left; short stacks count only winnable chips; all-in spots use equity to the river with no later-street credit; pair + draw gets draw credit; free-card estimate uses the bettor's real role; "play it 100 times" tiles always match the verdict.
 - **Bots:** Cookie Jar and Kitchen Table bots are calling stations (Cookie Jar VPIP 23% → 40%, fold to a flop bet 50% → 28%; level 7 unchanged). "Loose" extra hands now come from just below the chart (not J3o while folding ATo). Range replay is exact for forced all-in calls.
 - **Screens:** one equation per section, the rest behind "Show the working"; "best · close" on ties; "A bet of 3" not "A 3 bet"; tags follow the hand ("with a draw" / "with no made hand"); no duplicated "Right play" text and the chart shows inline; plain wording for "one card ahead"; a sticky strip keeps your cards, the board and the pot in the sheet header.
-- Tests 268 → 309. Roadmap (not done): realistic bots at every level, see the spec §4. The user's 80% verdict check is now due on this build.
+- **Follow-up (user report):** a raise size is graded only when raising was right, so a card no longer says both "check" and "raise to 14" (BB A2o over 3 limpers).
+- Tests 268 → 311. Roadmap (not done): realistic bots at every level, see the spec §4. The user's 80% verdict check is now due on this build.
 
 ## 2026-11-27 – Play mode: mistake flags and coach cards (merged and deployed)
 The user found the coach panel hard to take in while playing ("visually confusing… not really 'taking in' any of the coach feedback") and asked for a flag on mistakes that opens a visual + maths explanation. Spec: `docs/coach-cards-spec.md`; mockup: `docs/mockups/coach-flag.html`.

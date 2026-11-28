@@ -214,3 +214,22 @@ describe('home6 charts and drills unchanged', () => {
     expect(preflopAnswer('home6', 'limpers', 'BTN', 'KJo').action).toBe('fold');
   });
 });
+
+describe('size is only graded when raising was right (user report 2026-11-28)', () => {
+  it('BB A2o raising to 6 over 3 limpers: one mistake card (check), no "right size was 14" card', () => {
+    const s = play(4, 'Ad 2h', [[1, F], [2, F], [3, C], [4, C], [5, C]]);
+    expect(s.pos[0]).toBe('BB');
+    const g = analyse(s, SK).grade(R(6));
+    expect(g.verdict).toBe('mistake');
+    expect(g.size).toBeUndefined();
+    expect(g.card?.size).toBeUndefined();
+    expect(g.card?.path.startsWith('preflop-size/')).toBe(false);
+  });
+  it('a right raise with a bad size still gets the size card', () => {
+    const s = play(4, 'As Ah', [[1, F], [2, F], [3, C], [4, C], [5, C]]);
+    const g = analyse(s, SK).grade(R(6));
+    expect(g.verdict).not.toBe('mistake');
+    expect(g.size?.verdict).toBe('mistake');
+    expect(g.card?.path.startsWith('preflop-size/')).toBe(true);
+  });
+});
