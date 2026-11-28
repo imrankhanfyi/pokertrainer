@@ -70,7 +70,7 @@ export interface Question {
   /** Step-by-step working shown in the feedback, one tap per step (with "Show all"). */
   working?: WorkingStep[];
   /** Starting-hand chart to show (with this hand marked) after a close call or a mistake. */
-  chart?: { format: Format; situation: Situation; pos: ChartPos; hand: string };
+  chart?: { format: Format; situation: Situation; pos: ChartPos; hand: string; /** Play mode: the Play coach's chart key (engine/play/playCharts.ts), shown instead of the format's chart. */ play?: string };
   /** Minimal order-of-play oval. */
   order?: OrderView;
 }

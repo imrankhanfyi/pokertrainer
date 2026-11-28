@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { ALL_CLASSES } from '../engine/cards';
 import { chartAction, getChart } from '../engine/preflop';
+import { getPlayChart } from '../engine/play/playCharts';
 import type { Question } from '../engine/scenarios/types';
 
-export function ChartAfterMiss({ chart }: { chart: NonNullable<Question['chart']> }) {
-  const [open, setOpen] = useState(false);
-  const c = getChart(chart.format, chart.situation, chart.pos);
+export function ChartAfterMiss({ chart, initiallyOpen = false }: { chart: NonNullable<Question['chart']>; initiallyOpen?: boolean }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const c = chart.play ? getPlayChart(chart.play) : getChart(chart.format, chart.situation, chart.pos);
   if (!c) return null;
-  const callLabel = chart.situation === 'open' ? 'Limp' : chart.pos === 'BB' && chart.situation === 'limpers' ? 'Check' : 'Call';
+  const callLabel = chart.pos === 'SB' && chart.play && chart.situation !== 'raise' ? 'Complete' : chart.situation === 'open' ? 'Limp' : chart.pos === 'BB' && chart.situation === 'limpers' ? 'Check' : 'Call';
   return (
     <div className="chart-miss">
       <button className="linklike" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Hide the chart' : 'See the whole chart'}</button>

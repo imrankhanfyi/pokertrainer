@@ -7,7 +7,8 @@ import { chooseBotAction, skillFor } from '../src/engine/play/bots';
 import { analyse } from '../src/engine/play/coach';
 import type { CoachCard } from '../src/engine/play/coachCard';
 import type { Action } from '../src/engine/play/types';
-import { CoachCardView } from '../src/ui/CoachCardView';
+import { CoachCardView, SitStrip } from '../src/ui/CoachCardView';
+import { CoachSheet } from '../src/ui/CoachFlag';
 import { NAMES, act, heroCallsUtgOpen, rigged } from './playHelpers';
 
 const SK = skillFor(3);
@@ -59,6 +60,58 @@ describe('coach cards render', () => {
     expect((html.match(/class="cc-tile d-/g) ?? []).length).toBe(50);
     expect(html).toMatch(/Play it 100 times/);
   });
+  it('WP6.1: at most one equation line shows per section; the rest sits behind "Show the working"', () => {
+    let anyWork = false;
+    for (const [path, card] of cards) {
+      const html = renderToStaticMarkup(createElement(CoachCardView, { card }));
+      const visible = html.replace(/<details class="cc-work">[\s\S]*?<\/details>/g, '');
+      const sections = (html.match(/<section/g) ?? []).length;
+      expect((visible.match(/class="math"/g) ?? []).length, path).toBeLessThanOrEqual(sections);
+      if (html.includes('Show the working')) anyWork = true;
+    }
+    expect(anyWork).toBe(true);
+  });
+  it('WP6.2: a "best" row that ties your choice says close', () => {
+    const card = { ...cards.values().next().value!, sections: [{ heading: 'h', caption: 'c', visual: { kind: 'worth' as const, rows: [
+      { label: 'Check', value: 3, text: '+3', mine: true }, { label: 'Bet 4', value: 3, text: '+3', best: true }, { label: 'Bet 8', value: 1, text: '+1' }] } }] };
+    const html = renderToStaticMarkup(createElement(CoachCardView, { card }));
+    expect(html).toContain('best · close');
+    const clear = { ...card, sections: [{ ...card.sections[0], visual: { kind: 'worth' as const, rows: [{ label: 'Check', value: 3, text: '+3', mine: true }, { label: 'Bet 4', value: 5, text: '+5', best: true }] } }] };
+    expect(renderToStaticMarkup(createElement(CoachCardView, { card: clear }))).not.toContain('close');
+  });
+  it('WP6.3: no card says "<chips> bet" or "<chips> raise" as a noun', () => {
+    for (const [path, card] of cards) {
+      const text = renderToStaticMarkup(createElement(CoachCardView, { card })).replace(/<[^>]*>/g, ' ');
+      expect(text, path).not.toMatch(/\d[\d,]* (bet|raise)s?\b/);
+    }
+  });
+  it('WP6.5: the chart heading shows the chart, and the Right play box does not repeat the rule', () => {
+    const hc = [...cards.values()].filter((c) => c.sections.some((s) => s.visual?.kind === 'chart'));
+    expect(hc.length).toBeGreaterThan(0);
+    for (const card of hc) {
+      const html = renderToStaticMarkup(createElement(CoachCardView, { card }));
+      expect(html).toContain('grid13');
+      const cap = card.sections.find((s) => s.visual?.kind === 'chart')!.caption;
+      expect(card.right.includes(cap)).toBe(false);
+    }
+  });
+  it('WP6.7: the sheet header carries your cards, the board and the pot', () => {
+    const card = [...cards.values()].find((c) => c.sit.board.length >= 3 && c.sit.pot !== undefined)!;
+    expect(card).toBeTruthy();
+    const html = renderToStaticMarkup(createElement(CoachSheet, { head: 'x', strip: createElement(SitStrip, { card }), onClose: () => {}, children: 'body' }));
+    const head = html.slice(html.indexOf('cc-sheet-head'), html.indexOf('cc-sheet-body'));
+    expect(head).toContain('cc-strip');
+    expect((head.match(/class="pcard/g) ?? []).length).toBe(2 + card.sit.board.length);
+    expect(head).toMatch(/Pot \d/);
+  });
+  it('WP6.4: the tag names what happened and what the hand is', () => {
+    for (const [path, card] of cards) {
+      if (card.template === 'draw' || card.template === 'made') {
+        const w = path.split('/')[1];
+        expect(card.chip, path).toMatch(w.startsWith('called') ? /Calling/ : w.startsWith('folded') ? /Folding/ : /Raising/);
+      }
+    }
+  });
 });
 
 describe('near-certain folds', () => {
@@ -73,4 +126,5 @@ describe('near-certain folds', () => {
     const lines = whys.flatMap((w) => (w.kind === 'math' ? w.lines : []));
     expect(lines.join('\n')).not.toMatch(/= 1\.00/);
   });
+
 });

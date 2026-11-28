@@ -19,8 +19,8 @@ export const LEVELS: Level[] = [
 export const BUY_IN_BB = 100;
 export const buyIn = (l: Level) => l.bb * BUY_IN_BB;
 export const START_COOKIES = 1000;
-/** Cookies needed to earn a dollar stake (you hand in 1,000 cookies for $200). */
-export const GRADUATE_AT = 2000;
+/** Cookies needed to earn a dollar stake: at 1,500 you hand in 1,000 cookies for $200. */
+export const GRADUATE_AT = 1500;
 export const GRADUATE_COOKIES = 1000;
 export const DOLLAR_STAKE = 200;
 

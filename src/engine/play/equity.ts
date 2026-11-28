@@ -158,3 +158,82 @@ export function eqVsClasses(hero: Combo, classes: Iterable<HandClass>): Map<Hand
   });
   return out;
 }
+
+// ------------------------------------------------------------------ after the flop: equity to the river
+/** Showdowns per range the flop's to-the-river sample aims for (keeps analyse() quick on a phone). */
+export const RIVER_BUDGET = 90000;
+
+export interface RiverEq {
+  /** Equity against the whole range: the mean of `card` (so it matches a deck grid drawn from `card`). On the river: plain showdown. */
+  eq: number;
+  /** Per combo (same order as the input list): win + half of ties, over the runouts it doesn't block. */
+  combo: Float64Array;
+  /** Showdowns counted per combo (for weighting groups the way `eq` is weighted). */
+  count: Float64Array;
+  /** Per next card (deck order): the range-weighted share you win with that card next, counting every river after it. Empty on the river. */
+  card: number[];
+}
+
+/**
+ * Hero's equity to the river against weighted combo lists, all five cards dealt and no more betting.
+ * Turn: every river (exact). Flop: every turn card with the same number K of rivers each, spread
+ * evenly through the deck (K from RIVER_BUDGET, at least 5); equal rivers per turn card keep the
+ * per-card average fair, so `eq` (the mean over turn cards) is what a deck grid of `card` shows.
+ * Sampling error against full enumeration, measured on five flop spots: within 1 point at K ≥ 7,
+ * within 2 points at K = 5 (the floor).
+ */
+export function eqToRiver(hero: Combo, board: readonly Card[], deck: readonly Card[], lists: { c: Combo; w: number }[][], budget = RIVER_BUDGET): RiverEq[] {
+  const h = toIdx(hero), b = toIdx(board), d = toIdx(deck);
+  const N = d.length, need = 5 - b.length;
+  const v = new Int32Array(7);
+  b.forEach((x, k) => { v[2 + k] = x; });
+  const nb = 2 + b.length;
+  if (need <= 0) {
+    const hv = new Int32Array(7); hv[0] = h[0]; hv[1] = h[1]; b.forEach((x, k) => { hv[2 + k] = x; });
+    const hs = fastScore(hv, nb);
+    return lists.map((list) => {
+      const combo = new Float64Array(list.length), count = new Float64Array(list.length);
+      let num = 0, den = 0;
+      list.forEach(({ c, w }, i) => {
+        const ci = toIdx(c); v[0] = ci[0]; v[1] = ci[1];
+        const vs = fastScore(v, nb);
+        combo[i] = hs > vs ? 1 : hs === vs ? 0.5 : 0; count[i] = 1;
+        num += w * combo[i]; den += w;
+      });
+      return { eq: den ? num / den : 0, combo, count, card: [] };
+    });
+  }
+  // Runouts: [next card position in deck, river card index or -1].
+  const pos: number[] = [], riv: number[] = [];
+  if (need === 1) for (let i = 0; i < N; i++) { pos.push(i); riv.push(-1); }
+  else {
+    const M = Math.max(1, ...lists.map((l) => l.length));
+    const K = Math.max(5, Math.min(N - 1, Math.floor(budget / (N * M))));
+    const step = Math.max(1, Math.floor((N - 1) / K));
+    for (let i = 0; i < N; i++) for (let m = 0; m < K; m++) { pos.push(i); riv.push(d[(i + 1 + m * step) % N]); }
+  }
+  const R = pos.length;
+  const hs = new Int32Array(R);
+  const hv = new Int32Array(7); hv[0] = h[0]; hv[1] = h[1]; b.forEach((x, k) => { hv[2 + k] = x; });
+  for (let k = 0; k < R; k++) { hv[nb] = d[pos[k]]; if (riv[k] >= 0) hv[nb + 1] = riv[k]; hs[k] = fastScore(hv, nb + need); }
+  return lists.map((list) => {
+    const combo = new Float64Array(list.length), count = new Float64Array(list.length);
+    const cn = new Float64Array(N), cd = new Float64Array(N);
+    list.forEach(({ c, w }, i) => {
+      const ci = toIdx(c); v[0] = ci[0]; v[1] = ci[1];
+      let num = 0, n = 0;
+      for (let k = 0; k < R; k++) {
+        const t = d[pos[k]], r = riv[k];
+        if (t === ci[0] || t === ci[1] || r === ci[0] || r === ci[1]) continue;
+        v[nb] = t; if (r >= 0) v[nb + 1] = r;
+        const vs = fastScore(v, nb + need);
+        const res = hs[k] > vs ? 1 : hs[k] === vs ? 0.5 : 0;
+        num += res; n++;
+        cn[pos[k]] += w * res; cd[pos[k]] += w;
+      }
+      combo[i] = n ? num / n : 0; count[i] = n;
+    });
+    const card = Array.from(cn, (x, i) => (cd[i] ? x / cd[i] : 0));
+    return { eq: card.reduce((a, x) => a + x, 0) / N, combo, count, card };
+  });
+}

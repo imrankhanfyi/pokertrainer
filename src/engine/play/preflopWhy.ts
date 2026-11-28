@@ -11,7 +11,8 @@
  */
 import { type HandClass, type Rank, RANKS, RANK_NAMES, describeClass, combinations } from '../cards';
 import { chips } from './coachCard';
-import { type Chart, chartAction, getChart, type PreAction } from '../preflop';
+import { type Chart, chartAction, type PreAction } from '../preflop';
+import { getPlayChart } from './playCharts';
 import type { Situation } from '../../data/ranges';
 import type { ChartPos, Pos } from '../../data/positions';
 import type { WorkingStep } from '../scenarios/types';
@@ -50,7 +51,7 @@ function runs(chart: Chart, fam: HandClass[]): Run[] {
   return out;
 }
 
-const verbOf = (a: PreAction, free: boolean) => (a === 'raise' ? 'raise' : a === 'call' ? (free ? 'check' : 'call') : 'fold');
+const verbOf = (a: PreAction, free: boolean, complete = false) => (a === 'raise' ? 'raise' : a === 'call' ? (free ? 'check' : complete ? 'complete' : 'call') : 'fold');
 
 /** "pairs from sixes up", "king-x suited from king-nine to king-queen", "every ace-x suited". */
 function describeRun(r: Run, fam: HandClass[], famName: string): string {
@@ -99,17 +100,25 @@ export interface PreflopWhyInput {
   free: boolean;
   /** The big blind in chips, so text shows plain chip counts ("the 50 big blind"). */
   bb: number;
+  /** The Play chart the verdict came from (playCharts.ts) – the reasons are read off it. */
+  chart: Chart;
+  /** Seat of the first raiser, when facing a raise. */
+  opener?: Pos;
+  /** Players who already called the raise. */
+  callers?: number;
+  /** Small blind with nobody raised: calling is "completing". */
+  complete?: boolean;
 }
 
 export function preflopWhy(x: PreflopWhyInput): { why: string; steps: WorkingStep[] } {
-  const chart = getChart('home6', x.situation, x.chartPos)!;
+  const chart = x.chart;
   const fam = family(x.hc);
   const famName = familyName(x.hc);
   const rs = runs(chart, fam);
   const seat = SEAT_PHRASE[x.pos] ?? 'here';
-  const lead = x.situation === 'open' ? `Folded to you ${seat}` : x.situation === 'raise' ? `Facing a raise ${seat}` : x.free ? `With only limpers in and you ${seat}` : `Facing limpers ${seat}`;
+  const lead = x.situation === 'open' ? `Folded to you ${seat}` : x.situation === 'raise' ? `Facing a raise${x.opener ? ` from ${OPENER_PHRASE[x.opener] ?? 'a player behind you'}` : ''} ${seat}${x.callers ? ` with ${x.callers === 1 ? 'a caller' : `${x.callers} callers`} in` : ''}` : x.free ? `With only limpers in and you ${seat}` : `Facing limpers ${seat}`;
   const plays = rs.filter((r) => r.action !== 'fold');
-  const verb = verbOf(x.action, x.free);
+  const verb = verbOf(x.action, x.free, x.complete);
   const pair = x.hc.length === 2;
   const me = pair ? `Your ${short(x.hc)}` : cap(describeClass(x.hc));
   const is = pair ? 'are' : 'is';
@@ -122,7 +131,7 @@ export function preflopWhy(x: PreflopWhyInput): { why: string; steps: WorkingSte
     // One clause per verb ("raise A7s+, plus A5s"), raise first.
     const parts = (['raise', 'call'] as PreAction[])
       .map((a) => plays.filter((r) => r.action === a).map((r) => describeRun(r, fam, famName)))
-      .map((d, i) => (d.length ? `${verbOf(i === 0 ? 'raise' : 'call', x.free)} ${d.join(', plus ')}` : ''))
+      .map((d, i) => (d.length ? `${verbOf(i === 0 ? 'raise' : 'call', x.free, x.complete)} ${d.join(', plus ')}` : ''))
       .filter(Boolean);
     const folds = rs.some((r) => r.action === 'fold') && !x.free;
     const all = folds ? [...parts, 'fold the rest'] : parts;
@@ -148,17 +157,18 @@ const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 const pct = (f: number) => `${Math.round(f * 100)}%`;
 
 const OPEN_SEATS: ChartPos[] = ['UTG', 'HJ', 'CO', 'BTN', 'SB'];
+const OPENER_PHRASE: Partial<Record<Pos, string>> = { UTG: 'under the gun', HJ: 'the hijack', CO: 'the cutoff', BTN: 'the button', SB: 'the small blind', BB: 'the big blind' };
 const OPEN_LABEL: Record<string, string> = { UTG: 'Under the gun', HJ: 'Hijack', CO: 'Cutoff', BTN: 'Button', SB: 'Small blind' };
 
 /** Why this seat / this situation changes which hands are worth playing. */
 function spotStep(x: PreflopWhyInput, chart: Chart): WorkingStep {
   if (x.situation === 'open') {
-    const rows = OPEN_SEATS.map((p) => ({ label: OPEN_LABEL[p], pct: Math.round(chartShare(getChart('home6', 'open', p)!, 'raise') * 100), mine: p === x.chartPos }));
+    const rows = OPEN_SEATS.map((p) => ({ label: OPEN_LABEL[p], pct: Math.round(chartShare(getPlayChart(`open/${p}`)!, 'raise') * 100), mine: p === x.chartPos }));
     const n = x.behind;
     const text = x.pos === 'BTN'
       ? `**The seat:** only the two blinds are left to act, and you act last on every later street – the best seat at the table. So you can raise far more hands here than anywhere else.`
       : x.pos === 'SB'
-        ? `**The seat:** only the big blind is left to act, but you'll act first on every later street, which makes every hand harder to play. So you raise a fair number of hands, but fewer than the button.`
+        ? `**The seat:** only the big blind is left to act, but you'll act first on every later street, which makes every hand harder to play. So you raise a fair number of hands, fewer than the button – and with more playable hands you can just complete for ${chips(x.bb / 2)} more.`
         : `**The seat:** ${n} player${n === 1 ? '' : 's'} still act after you. Each one could wake up with a better hand, and most of them will act after you on every later street. The more players behind you, the fewer hands you raise.`;
     const brief = x.pos === 'BTN' ? 'Last to act after the flop – the seat that plays the most hands.'
       : x.pos === 'SB' ? 'Only the big blind left, but you act first after the flop.'
@@ -166,15 +176,29 @@ function spotStep(x: PreflopWhyInput, chart: Chart): WorkingStep {
     return { text, brief, visual: { kind: 'ladder', rows, caption: 'Hands raised from each seat' } };
   }
   if (x.situation === 'raise') {
-    const share = chartShare(chart, 'play');
+    const share = pct(chartShare(chart, 'play'));
+    const op = x.opener ? OPENER_PHRASE[x.opener] : undefined;
+    const late = x.opener === 'CO' || x.opener === 'BTN' || x.opener === 'SB';
+    const who = !op ? 'A raise usually means a good hand.'
+      : late ? `A raise from ${op} is often a wide range – that seat raises lots of hands to win the blinds.`
+        : `A raise from ${op} is strong – they raised with most of the table still to act behind them.`;
+    const whoBrief = !op ? 'A raise usually means a good hand' : late ? `${cap(op)} raises lots of hands` : `A raise from ${op} is strong`;
+    const extra = x.callers ? ` Because ${x.callers === 1 ? 'a player has' : `${x.callers} players have`} already called, the pot is bigger and you play a few more hands that can make something big (small pairs, suited hands).` : '';
+    if (x.pos === 'BB') return {
+      brief: `${whoBrief}; your ${chips(x.bb)} is already in – you play ${share} of hands here.`,
+      text: `**The raise:** ${who} You already have the big blind (${chips(x.bb)}) in and you close the action, so calling is cheaper for you than for anyone else – that's why you play ${share} of hands here.${extra} But you'll act first on every later street, so the hands you keep need to hit the flop well and not be beaten by the same hand with a bigger card.`,
+    };
+    if (x.pos === 'SB') return {
+      brief: `${whoBrief}; out of position, so mostly re-raise or fold – ${share} of hands.`,
+      text: `**The raise:** ${who} You'll act first on every later street and the big blind can still raise behind you, so you mostly re-raise or fold rather than call: about ${share} of hands from here.${extra}`,
+    };
     return {
-      brief: x.pos === 'BB' ? `The big blind (${chips(x.bb)}) already in, so calling is cheap – you play ${pct(share)} of hands here.` : `A raise usually means a good hand – you play only ${pct(share)} of hands here.`,
-      text: x.pos === 'BB'
-        ? `**The raise:** a raise usually means a good hand. You already have the big blind (${chips(x.bb)}) in, so calling is cheaper for you than for anyone else – that's why you play ${pct(share)} of hands here. But you'll act first on every later street, so the hands you keep need to hit the flop well and not be beaten by the same hand with a bigger card.`
-        : `**The raise:** a raise usually means a good hand, and players in home games rarely raise with junk. To call you need a hand that's often ahead of theirs or can hit something big. That's only about ${pct(share)} of hands from here.`,
+      brief: `${whoBrief} – you play ${share} of hands here.`,
+      text: `**The raise:** ${who} To continue you need a hand that's often ahead of theirs or can hit something big – about ${share} of hands from here.${extra}`,
     };
   }
   if (x.free) return { brief: 'Free flop – raise only with hands ahead of the limpers.', text: `**The price:** nobody raised, so you can see the flop for free. Raising only makes sense with a hand that's ahead of the limpers.` };
+  if (x.complete) return { brief: `Completing costs only ${chips(x.bb / 2)} more – play most hands that can make a pair or better.`, text: `**The price:** you already have the small blind in, so completing costs only ${chips(x.bb / 2)} more, and the limpers' chips are already in the pot. That's a small share of the pot, so you play most hands that can make a pair or better – and raise the strong ones to make the limpers pay.` };
   return { brief: 'Limpers hold middling hands: raise strong ones, call ones that hit big, fold the rest.', text: `**The limpers:** players who just call usually hold middling hands. Strong hands raise to make them pay; hands that can hit something big can call cheaply; the rest fold.` };
 }
 
@@ -230,7 +254,8 @@ function handStep(x: PreflopWhyInput): WorkingStep | null {
     case 'junk':
       return step(pick(
         ['Rarely makes a strong hand.', suited ? 'small cards that don\'t connect well – even suited, it rarely makes a strong hand.' : 'unsuited, with no big card – it rarely makes a strong hand, and a pair with these cards is seldom the best one.'],
-        ['Free to see the flop – give up if you miss.', 'weak, but checking is free – see the flop and give up if you miss.'],
+        x.free ? ['Free to see the flop – give up if you miss.', 'weak, but checking is free – see the flop and give up if you miss.']
+          : ['Cheap to see the flop – give up if you miss.', 'weak, but the price is small – see the flop and give up if you miss.'],
         ['Only the blinds left, and they fold a lot.', 'weak cards, but only the blinds are left and they fold a lot. Raising wins the pot straight away often enough by itself.'],
       ));
   }
