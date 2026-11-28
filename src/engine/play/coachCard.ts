@@ -80,7 +80,7 @@ export interface CoachCard {
   /** Card headline, e.g. "You called. The right play was to fold." */
   title: string;
   /** Your cards, the board, and one line of context ("First to act · blinds 25/50"). */
-  sit: { hole: Card[]; board: Card[]; text: string };
+  sit: { hole: Card[]; board: Card[]; text: string; /** Pot when you decided, for the sheet header. */ pot?: number };
   sections: CardSection[];
   /** The right play, e.g. "**Right play: fold.** A gutshot can't pay a pot-sized bet." */
   right: Rich;

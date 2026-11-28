@@ -61,7 +61,8 @@ describe('coach: calling with a draw', () => {
     let s = heroCallsUtgOpen('Kh Qh', 'Ad Ac', '9h 4h 2c 2s 3d');
     s = act(s, 3, { kind: 'bet', to: 5 });
     const an = analyse(s, SK);
-    expect(an.grade({ kind: 'call' }).verdict).toBe('good');
+    // Raising (a semi-bluff with fold equity) is now worth a bit more than calling, so calling is a close call, not the best.
+    expect(an.grade({ kind: 'call' }).verdict).not.toBe('mistake');
     expect(an.grade({ kind: 'fold' }).verdict).toBe('mistake');
   });
 });
