@@ -8,6 +8,7 @@ import { ChartAfterMiss } from './ChartAfterMiss';
 import { Rich } from './components';
 import { MiniCard } from './PlayTable';
 import { WorkingVisualView } from './Working';
+import { chips } from '../engine/play/coachCard';
 
 /** Everything the "Ask about this hand" box needs. The screen builds it (aiQuestion + settings). */
 export interface CardAsk {
@@ -90,12 +91,15 @@ function Visual({ v }: { v: CardVisual }) {
         </div>
       );
     case 'worth': {
+      // A "best" row that shows the same worth as your choice is a tie: say it is close, never plain "best".
+      const mineText = v.rows.find((r) => r.mine)?.text;
+      const tie = (r: (typeof v.rows)[number]) => !!r.best && !r.mine && mineText !== undefined && r.text === mineText;
       const max = Math.max(...v.rows.map((r) => Math.abs(r.value)), 1e-9);
       return (
         <div className="cc-worth" role="list">
           {v.rows.map((r, i) => (
-            <div role="listitem" key={i} className={`cc-worth-row${r.mine ? ' mine' : ''}${r.best ? ' best' : ''}`} aria-label={`${r.label}: ${r.text}${r.mine ? ', your choice' : ''}${r.best ? ', best' : ''}`}>
-              <span className="cc-worth-label">{r.label}{r.mine && <b> · you</b>}{r.best && <b className="best"> · best</b>}</span>
+            <div role="listitem" key={i} className={`cc-worth-row${r.mine ? ' mine' : ''}${r.best ? ' best' : ''}`} aria-label={`${r.label}: ${r.text}${r.mine ? ', your choice' : ''}${r.best ? (tie(r) ? ', best, close' : ', best') : ''}`}>
+              <span className="cc-worth-label">{r.label}{r.mine && <b> · you</b>}{r.best && <b className="best"> · {tie(r) ? 'best · close' : 'best'}</b>}</span>
               <span className="cc-worth-track"><span className={r.value < 0 ? 'neg' : ''} style={{ width: `${Math.max(2, (Math.abs(r.value) / max) * 100)}%` }} /></span>
               <span className="cc-worth-n">{r.text}</span>
             </div>
@@ -104,12 +108,22 @@ function Visual({ v }: { v: CardVisual }) {
       );
     }
     case 'ladder': return <WorkingVisualView v={{ kind: 'ladder', rows: v.rows, caption: v.caption }} units="chips" />;
-    case 'chart': return <ChartAfterMiss chart={v.chart} />;
+    case 'chart': return <ChartAfterMiss chart={v.chart} initiallyOpen />;
     case 'cards': return <WorkingVisualView v={{ kind: 'cards', groups: v.groups }} units="chips" />;
   }
 }
 
 function Why({ blocks }: { blocks: WhyBlock[] }) {
+  // One short equation line shows; every other working line waits behind "Show the working".
+  let first = true;
+  const hidden: string[] = [];
+  const shown = new Map<number, string>();
+  blocks.forEach((b, i) => {
+    if (b.kind !== 'math') return;
+    b.lines.forEach((l, j) => {
+      if (first && j === 0) { shown.set(i, l); first = false; } else hidden.push(l);
+    });
+  });
   return (
     <details className="cc-why">
       <summary>Why is that true?</summary>
@@ -118,7 +132,7 @@ function Why({ blocks }: { blocks: WhyBlock[] }) {
           switch (b.kind) {
             case 'p': return <p key={i}><Rich text={b.text} /></p>;
             case 'fine': return <p key={i} className="fine"><Rich text={b.text} /></p>;
-            case 'math': return <div key={i} className="math">{b.lines.map((l, j) => <div key={j}>{l}</div>)}</div>;
+            case 'math': return shown.has(i) ? <div key={i} className="math"><div>{shown.get(i)}</div></div> : null;
             case 'table': {
               const num = new Set(b.num ?? []);
               return (
@@ -132,8 +146,25 @@ function Why({ blocks }: { blocks: WhyBlock[] }) {
             }
           }
         })}
+        {hidden.length > 0 && (
+          <details className="cc-work">
+            <summary>Show the working</summary>
+            <div className="math">{hidden.map((l, j) => <div key={j}>{l}</div>)}</div>
+          </details>
+        )}
       </div>
     </details>
+  );
+}
+
+/** Compact hero cards + board + pot, kept in the sheet header so they never scroll away. */
+export function SitStrip({ card }: { card: CoachCard }) {
+  return (
+    <div className="cc-strip" aria-label="Your cards and the board">
+      <span className="cc-sit-cards">{card.sit.hole.map((c) => <MiniCard key={c} card={c} />)}</span>
+      {card.sit.board.length > 0 && <span className="cc-sit-cards">{card.sit.board.map((c) => <MiniCard key={c} card={c} />)}</span>}
+      {card.sit.pot !== undefined && <span className="cc-strip-pot">Pot {chips(card.sit.pot)}</span>}
+    </div>
   );
 }
 
@@ -147,12 +178,13 @@ export function CardHead({ card }: { card: CoachCard }) {
   );
 }
 
-function Body({ card }: { card: CoachCard }) {
+/** `stripShown`: the sheet header already shows the cards (SitStrip), so the body keeps only the text. */
+function Body({ card, stripShown }: { card: CoachCard; stripShown?: boolean }) {
   return (
     <>
       <div className="cc-sit">
-        You <span className="cc-sit-cards">{card.sit.hole.map((c) => <MiniCard key={c} card={c} />)}</span>
-        {card.sit.board.length > 0 && <>Board <span className="cc-sit-cards">{card.sit.board.map((c) => <MiniCard key={c} card={c} />)}</span></>}
+        {!stripShown && <>You <span className="cc-sit-cards">{card.sit.hole.map((c) => <MiniCard key={c} card={c} />)}</span></>}
+        {!stripShown && card.sit.board.length > 0 && <>Board <span className="cc-sit-cards">{card.sit.board.map((c) => <MiniCard key={c} card={c} />)}</span></>}
         <span>{card.sit.text}</span>
       </div>
       {card.sections.map((s, i) => (
@@ -179,11 +211,11 @@ export function CoachCardView({ card, ask, headless, children }: { card: CoachCa
   return (
     <>
       {!headless && <CardHead card={card} />}
-      <Body card={card} />
+      <Body card={card} stripShown={headless} />
       {card.size && (
         <div className="cc-part" aria-label="Second part: the size">
           <CardHead card={card.size} />
-          <Body card={card.size} />
+          <Body card={card.size} stripShown={headless} />
         </div>
       )}
       {ask && (

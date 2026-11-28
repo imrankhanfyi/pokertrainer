@@ -5,7 +5,7 @@ import { POS_NAME } from '../data/positions';
 import { DOLLAR_STAKE, GRADUATE_AT, GRADUATE_COOKIES, LEVELS, buyIn, canSit, money, settle, type Level } from '../engine/play/stakes';
 import { potTotal } from '../engine/play/table';
 import type { Action, HandState, Legal } from '../engine/play/types';
-import { CardHead, CoachCardView } from '../ui/CoachCardView';
+import { CardHead, CoachCardView, SitStrip } from '../ui/CoachCardView';
 import { CoachFlag, CoachSheet } from '../ui/CoachFlag';
 import { PlayingCard, Rich, Sheet, Toast } from '../ui/components';
 import { NumPad } from '../ui/NumPad';
@@ -65,7 +65,13 @@ function Lobby() {
       </div>
       <h2>Pick a table</h2>
       {play.dollars < buyIn(LEVELS[1]) && (
-        <p className="muted small">Grow the cookie jar to {GRADUATE_AT.toLocaleString('en-US')} 🍪 and you can trade {GRADUATE_COOKIES.toLocaleString('en-US')} of them for a ${DOLLAR_STAKE} stake to play at the Kitchen Table.</p>
+        <div className="pm-grad">
+          <div className="pm-grad-label">{Math.round(play.cookies).toLocaleString('en-US')} / {GRADUATE_AT.toLocaleString('en-US')} 🍪 to the Kitchen Table</div>
+          <div className="cc-bar" role="progressbar" aria-label="Cookies toward the Kitchen Table" aria-valuemin={0} aria-valuemax={GRADUATE_AT} aria-valuenow={Math.min(GRADUATE_AT, Math.max(0, Math.round(play.cookies)))}>
+            <span style={{ width: `${Math.min(100, Math.max(0, (play.cookies / GRADUATE_AT) * 100))}%` }} />
+          </div>
+          <p className="muted small">At {GRADUATE_AT.toLocaleString('en-US')} 🍪, coming back to this lobby trades {GRADUATE_COOKIES.toLocaleString('en-US')} cookies for a ${DOLLAR_STAKE} stake automatically.</p>
+        </div>
       )}
       <div className="stack">
         {LEVELS.map((l) => {
@@ -160,14 +166,14 @@ function TableView({ table }: { table: TableData }) {
       )}
       {held && held.grade.card && flagStage === 'flag' && <CoachFlag card={held.grade.card} onOpen={() => setFlagStage('card')} onSkip={t.resume} />}
       {held && held.grade.card && flagStage === 'card' && (
-        <CoachSheet head={<CardHead card={held.grade.card} />} onClose={t.resume}>
+        <CoachSheet head={<CardHead card={held.grade.card} />} strip={<SitStrip card={held.grade.card} />} onClose={t.resume}>
           <CoachCardView card={held.grade.card} headless ask={askFor(held)}>
             <button className="cc-btn back" onClick={t.resume}>Back to the hand</button>
           </CoachCardView>
         </CoachSheet>
       )}
       {review !== null && mistakes[review] && (
-        <CoachSheet head={<><div className="tiny">Mistake {review + 1} of {mistakes.length}</div><CardHead card={mistakes[review].grade.card!} /></>} onClose={() => setReview(null)}>
+        <CoachSheet head={<><div className="tiny">Mistake {review + 1} of {mistakes.length}</div><CardHead card={mistakes[review].grade.card!} /></>} strip={<SitStrip card={mistakes[review].grade.card!} />} onClose={() => setReview(null)}>
           <CoachCardView key={review} card={mistakes[review].grade.card!} headless ask={askFor(mistakes[review])}>
             <div className="cc-nav">
               <button className="cc-btn" disabled={review === 0} onClick={() => setReview(review - 1)}>Back</button>

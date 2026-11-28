@@ -67,7 +67,7 @@ export function CoachFlag({ card, onOpen, onSkip }: { card: CoachCard; onOpen: (
 }
 
 /** Bottom sheet over about two thirds of the screen. No scrim: the table stays visible above it. */
-export function CoachSheet({ head, onClose, children }: { head: ReactNode; onClose: () => void; children: ReactNode }) {
+export function CoachSheet({ head, strip, onClose, children }: { head: ReactNode; strip?: ReactNode; onClose: () => void; children: ReactNode }) {
   const sw = useSwipeDown(onClose);
   const body = useRef<HTMLDivElement>(null);
   useEscape(onClose);
@@ -80,6 +80,7 @@ export function CoachSheet({ head, onClose, children }: { head: ReactNode; onClo
           <div className="cc-sheet-h">{head}</div>
           <button className="cc-x" onClick={onClose} aria-label="Close and keep playing">✕</button>
         </div>
+        {strip}
       </div>
       <div className="cc-sheet-body" ref={body}>{children}</div>
     </div>

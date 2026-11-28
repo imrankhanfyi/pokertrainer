@@ -256,7 +256,7 @@ for (const scheme of ['light', 'dark']) {
       await noScroll('card open');
       await shot('card');
       // Open every "Why is that true?", scroll through, and check nothing is wider than the sheet.
-      for (const d of await page.locator('.cc-why').all()) await d.locator('summary').click();
+      for (const d of await page.locator('.cc-why').all()) await d.locator(':scope > summary').click();
       const wide = await page.evaluate(() => { const b = document.querySelector('.cc-sheet-body'); return b.scrollWidth - b.clientWidth; });
       if (wide > 1) { failures++; console.log(`✗ ${tag}/play card: content ${wide}px wider than the sheet`); }
       await page.locator('.cc-sheet-body').evaluate((e) => { e.scrollTop = e.scrollHeight / 2; });

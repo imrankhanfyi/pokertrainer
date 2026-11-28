@@ -443,6 +443,9 @@ textarea.input { resize: vertical; font-family: inherit; color: inherit; line-he
 .pm-bank { display: flex; gap: 10px; }
 .pm-bank > div { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; display: flex; flex-direction: column; box-shadow: var(--shadow); }
 .pm-bank strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.pm-grad { margin-top: 12px; }
+.pm-grad-label { font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.pm-grad .cc-bar { height: 12px; }
 .pm-level:disabled { opacity: 0.55; }
 .pm-level .pill { flex: none; }
 .pm-need { background: var(--close-soft); color: var(--close); }
@@ -542,6 +545,11 @@ textarea.input { resize: vertical; font-family: inherit; color: inherit; line-he
 .cc-sheet-body h3 { margin: 0 0 6px; font-size: 15px; }
 .cc-sheet-body .cap { margin: 6px 0 0; font-size: 14px; color: var(--ink-2); }
 .cc-sit { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.cc-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.cc-strip-pot { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; margin-left: auto; }
+.cc-work { margin-top: 2px; }
+.cc-work summary { cursor: pointer; padding: 10px 0; min-height: 44px; box-sizing: border-box; font-size: 13px; font-weight: 700; color: var(--accent); }
+.cc-work .math { margin-top: 4px; }
 .cc-sit-cards { display: inline-flex; gap: 3px; margin-right: 6px; }
 .cc-right { background: var(--good-soft); border-radius: 14px; padding: 12px 14px; }
 .cc-right strong { color: var(--good); }
