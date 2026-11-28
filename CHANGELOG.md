@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-28 – Coach fixes: fewer false mistakes, sounder maths, calling-station bots, cookie ladder
+From the user's phone test of the coach cards (over-cautious coach, confusing screens, no visible way to graduate from cookies) plus a three-agent red team (preflop, postflop maths, bots). Spec, acceptance probes and roadmap: `docs/coach-fixes-spec.md`.
+- **Graduation:** target 2,000 → 1,500 cookies; a lobby progress bar shows how close you are. The trade (1,000 🍪 → $200) stays automatic.
+- **Close calls:** a choice is a mistake (pauses the hand) only if it loses ≥ max(1 bb, 10% of the pot) vs the best option; equal printed worths can't split into best vs mistake. Checking a draw is never a mistake, only missed value with a made hand.
+- **Preflop (Play-only charts, `src/data/ranges/playDefence.ts` + `src/engine/play/playCharts.ts`; `home6` untouched because bots and drills read it):** defence depends on the opener's seat (BB defends 19% vs UTG … 45% vs BTN; A8o vs a BTN open is a call); SB can complete; iso over one limper ≥ the open range; BB can raise an SB limp; 4-bets and cold 3-bets get tight charts; all-in calls graded call vs fold only; jams fine to 35 bb; extra callers widen calls; opens ≥6 bb get a tight chart.
+- **Postflop maths:** bet and raise EV credit draws to the river and fold equity (semi-bluffs, raises with draws); multiway bet EV counts only who calls; facing a bet multiway uses equity vs everyone left; short stacks count only winnable chips; all-in spots use equity to the river with no later-street credit; pair + draw gets draw credit; free-card estimate uses the bettor's real role; "play it 100 times" tiles always match the verdict.
+- **Bots:** Cookie Jar and Kitchen Table bots are calling stations (Cookie Jar VPIP 23% → 40%, fold to a flop bet 50% → 28%; level 7 unchanged). "Loose" extra hands now come from just below the chart (not J3o while folding ATo). Range replay is exact for forced all-in calls.
+- **Screens:** one equation per section, the rest behind "Show the working"; "best · close" on ties; "A bet of 3" not "A 3 bet"; tags follow the hand ("with a draw" / "with no made hand"); no duplicated "Right play" text and the chart shows inline; plain wording for "one card ahead"; a sticky strip keeps your cards, the board and the pot in the sheet header.
+- Tests 268 → 309. Roadmap (not done): realistic bots at every level, see the spec §4. The user's 80% verdict check is now due on this build.
+
 ## 2026-11-27 – Play mode: mistake flags and coach cards (merged and deployed)
 The user found the coach panel hard to take in while playing ("visually confusing… not really 'taking in' any of the coach feedback") and asked for a flag on mistakes that opens a visual + maths explanation. Spec: `docs/coach-cards-spec.md`; mockup: `docs/mockups/coach-flag.html`.
 - **One-screen table** in plain chip counts (no bb); the coach panel and hand log are gone from the table (log is in the end-of-hand summary). An ⓘ button shows the facts before you act.
