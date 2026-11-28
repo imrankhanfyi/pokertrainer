@@ -21,17 +21,32 @@ export interface BotSkill {
   loose: number;
   /** Chance a "loose extra" hand limps instead of folding. */
   limp: number;
-  /** Extra calling with weak hands (calling-station-ness), 0..0.4. */
+  /** Extra calling (calling-station-ness), 0..0.6: wider calls of raises preflop, stickier pairs and draws. */
   station: number;
+  /** Extra chance to call one bet postflop with nothing (no pair, no draw), 0..0.5. */
+  sticky: number;
   /** Multiplier on bluffs and semi-bluffs. */
   aggression: number;
   /** Chance of a 10bb open with AA/KK. */
   bigRaise: number;
 }
+type Knobs = Omit<BotSkill, 'level'>;
+/**
+ * Levels 0–1 are loose-passive calling stations (play many hands, call a lot, rarely bluff);
+ * level 7 is the tough end. Levels 2–6 interpolate from level 1 to level 7 along a square-root
+ * curve, so the change is mostly at the bottom and the middle levels stay close to the earlier
+ * straight-line tuning ("bots stay as they are, except the lowest levels").
+ */
+const SKILL_AT: { 0: Knobs; 1: Knobs; 7: Knobs } = {
+  0: { loose: 0.4, limp: 0.9, station: 0.5, sticky: 0.25, aggression: 0.4, bigRaise: 0.25 },
+  1: { loose: 0.3, limp: 0.8, station: 0.45, sticky: 0.2, aggression: 0.5, bigRaise: 0.22 },
+  7: { loose: 0, limp: 0, station: 0.05, sticky: 0, aggression: 1.25, bigRaise: 0.03 },
+};
 export function skillFor(level: number): BotSkill {
-  const t = Math.max(0, Math.min(1, level / 7));
-  const lerp = (a: number, b: number) => a + (b - a) * t;
-  return { level, loose: lerp(0.12, 0), limp: lerp(0.5, 0), station: lerp(0.35, 0.05), aggression: lerp(0.6, 1.25), bigRaise: lerp(0.25, 0.03) };
+  const L = Math.max(0, Math.min(7, level));
+  const [a, b, t] = L <= 1 ? [SKILL_AT[0], SKILL_AT[1], L] : [SKILL_AT[1], SKILL_AT[7], Math.sqrt((L - 1) / 6)];
+  const k = (key: keyof Knobs) => a[key] + (b[key] - a[key]) * t;
+  return { level, loose: k('loose'), limp: k('limp'), station: k('station'), sticky: k('sticky'), aggression: k('aggression'), bigRaise: k('bigRaise') };
 }
 
 // ---------------------------------------------------------------- context
@@ -59,6 +74,35 @@ export interface Ctx {
   betsThisStreet: number;
   /** Other players still in the hand. */
   opponents: number;
+  /**
+   * False when this seat may only call or fold (its call is all-in, or it already acted and only
+   * short all-in raises came since). A bot that wanted to raise then calls, so replay credits a
+   * logged call with the raise share too. Undefined means raising was legal. For a logged action
+   * (ctxForLogged) it is exact for calls, the only action it changes; a fold's stack isn't in the log.
+   */
+  canRaise?: boolean;
+}
+
+/**
+ * Could the seat acting at `log[index]` bet or raise? Mirrors `legalActions` in table.ts from the
+ * log alone: replays the street's current bet, last full raise and who has acted.
+ */
+export function raiseLegalAt(log: LoggedAction[], index: number, seat: number, street: Street, toCall: number, allInCall: boolean, bb: number): boolean {
+  if (toCall <= 0) return true;
+  if (allInCall) return false;
+  let currentBet = street === 'preflop' ? bb : 0;
+  let lastRaise = bb;
+  let acted = new Set<number>();
+  for (let j = 0; j < index; j++) {
+    const a = log[j];
+    if (a.street !== street || a.kind === 'post') continue;
+    if (a.kind === 'bet' || a.kind === 'raise') {
+      if (a.to - currentBet >= lastRaise) { lastRaise = a.to - currentBet; acted = new Set(); }
+      currentBet = a.to;
+    }
+    acted.add(a.seat);
+  }
+  return !acted.has(seat);
 }
 
 /** Context for the action at `log[index]` (already logged) or, with index = log.length, for the seat about to act. */
@@ -89,18 +133,25 @@ export function ctxAt(log: LoggedAction[], index: number, cur: { seat: number; p
 
 export function ctxForLogged(log: LoggedAction[], index: number, bb: number): Ctx {
   const a = log[index];
-  return ctxAt(log, index, { seat: a.seat, pos: a.pos, street: a.street, board: a.board, potBefore: a.potBefore, toCall: a.toCallBefore, streetIn: a.to - a.added }, bb);
+  const ctx = ctxAt(log, index, { seat: a.seat, pos: a.pos, street: a.street, board: a.board, potBefore: a.potBefore, toCall: a.toCallBefore, streetIn: a.to - a.added }, bb);
+  // An all-in call means the stack was no more than the bet faced (the table's `stack > raw` rule).
+  if (!raiseLegalAt(log, index, a.seat, a.street, a.toCallBefore, a.kind === 'call' && a.allIn, bb)) ctx.canRaise = false;
+  return ctx;
 }
 
 export function ctxForDecision(s: HandState, seat: number): Ctx {
   const p = s.players[seat];
   const pot = s.players.reduce((t, x) => t + x.handIn, 0);
-  return ctxAt(s.log, s.log.length, { seat, pos: s.pos[seat], street: s.street, board: s.board, potBefore: pot, toCall: Math.min(p.stack, s.currentBet - p.streetIn), streetIn: p.streetIn }, s.blinds.bb);
+  const ctx = ctxAt(s.log, s.log.length, { seat, pos: s.pos[seat], street: s.street, board: s.board, potBefore: pot, toCall: Math.min(p.stack, s.currentBet - p.streetIn), streetIn: p.streetIn }, s.blinds.bb);
+  const raw = s.currentBet - p.streetIn;
+  if (!(p.stack > raw && !(p.acted && raw > 0))) ctx.canRaise = false;
+  return ctx;
 }
 
 // ---------------------------------------------------------------- policy
 export interface Dist { fold: number; passive: number; aggressive: number; /** Share of `aggressive` that is the big (10bb) open. */ big: number }
 const D = (fold: number, passive: number, aggressive: number, big = 0): Dist => {
+  fold = Math.max(0, fold); passive = Math.max(0, passive); aggressive = Math.max(0, aggressive);
   const t = fold + passive + aggressive || 1;
   return { fold: fold / t, passive: passive / t, aggressive: aggressive / t, big };
 };
@@ -139,6 +190,18 @@ export function continueMap(pos: Pos, raiseBb: number, station: number): Map<Han
   return out;
 }
 
+const extrasCache = new Map<string, Set<HandClass>>();
+/** The `n` strongest hands (by STRENGTH_ORDER) that the chart doesn't play: the hands just below its edge. */
+export function looseExtras(situation: string, pos: Pos, ch: { raise: Set<HandClass>; call: Set<HandClass> }, n: number): Set<HandClass> {
+  const key = `${situation}|${pos}|${n}`;
+  let hit = extrasCache.get(key);
+  if (!hit) {
+    hit = new Set(STRENGTH_ORDER.filter((h) => !ch.raise.has(h) && !ch.call.has(h)).slice(0, n));
+    extrasCache.set(key, hit);
+  }
+  return hit;
+}
+
 const PREMIUM = new Set(['AA', 'KK']);
 const STRONG_3B = new Set(['QQ', 'AKs', 'AKo']);
 const CALL_3B = new Set(['JJ', 'TT', 'AQs']);
@@ -158,10 +221,7 @@ function preflopDist(ctx: Ctx, hc: HandClass, sk: BotSkill): Dist {
     if (ch.raise.has(hc)) return D(0, 0, 1, situation === 'open' && PREMIUM.has(hc) ? sk.bigRaise : 0);
     if (ch.call.has(hc)) return D(0, 1, 0);
     // A looser player also plays the next-best hands beyond the chart, mostly by limping.
-    const idx = STRENGTH_ORDER.indexOf(hc);
-    const chartTop = Math.max(...STRENGTH_ORDER.map((h, i) => (ch.raise.has(h) || ch.call.has(h) ? i : -1)));
-    const extra = Math.round(sk.loose * 169);
-    if (idx > chartTop && idx <= chartTop + extra) return D(1 - sk.limp, sk.limp * 0.8, sk.limp * 0.2);
+    if (looseExtras(situation, pos, ch, Math.round(sk.loose * 169)).has(hc)) return D(1 - sk.limp, sk.limp * 0.8, sk.limp * 0.2);
     return D(1, 0, 0);
   }
   if (ctx.raises === 1) {
@@ -225,7 +285,7 @@ function postflopDist(ctx: Ctx, hole: Combo, sk: BotSkill): Dist {
       return D(Math.max(0, 1 - call - semi), Math.min(1, call), semi);
     }
     default: {
-      const call = facingRaise ? sk.station * 0.3 : sk.station * Math.max(0.2, 1.3 - 2 * need);
+      const call = facingRaise ? sk.station * 0.3 : Math.min(0.9, sk.station * Math.max(0.2, 1.3 - 2 * need) + sk.sticky * Math.max(0.3, 1.3 - 2 * need));
       const bluff = facingRaise ? 0 : 0.03 * sk.aggression;
       return D(1 - call - bluff, call, bluff);
     }
@@ -240,7 +300,9 @@ export function policy(ctx: Ctx, hole: Combo, sk: BotSkill, hc: HandClass = clas
 export function probOfLogged(ctx: Ctx, a: LoggedAction, hole: Combo, sk: BotSkill, hc?: HandClass): number {
   const d = policy(ctx, hole, sk, hc);
   if (a.kind === 'fold') return d.fold;
-  if (a.kind === 'check' || a.kind === 'call') return d.passive;
+  if (a.kind === 'check') return d.passive;
+  // A bot that can't raise turns its raise share into a call (chooseBotAction).
+  if (a.kind === 'call') return ctx.canRaise === false ? d.passive + d.aggressive : d.passive;
   if (a.kind === 'bet' || a.kind === 'raise') {
     if (ctx.street === 'preflop' && ctx.raises === 0 && ctx.pos !== 'BB') {
       const big = a.to >= 7 * ctx.bb + ctx.limpers * ctx.bb;
