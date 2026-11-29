@@ -26,6 +26,8 @@ export interface PlayChart extends Chart {
   good: Partial<Record<PreAction, Set<HandClass>>>;
   ok: Partial<Record<PreAction, Set<HandClass>>>;
   neighbours: boolean;
+  /** Facing one raise (call and re-raise are interchangeable close calls at the chart's edge). */
+  vsRaise: boolean;
 }
 
 const ORDER: Pos[] = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'];
@@ -67,7 +69,7 @@ export function getPlayChart(key: string): PlayChart | null {
     const ok = sets(spec.ok);
     // Facing one raise: re-raising a hand you'd call, or calling a hand you'd re-raise, is a close call.
     if (vsRaise) { ok.raise = union(ok.raise ?? new Set(), call); ok.call = union(ok.call ?? new Set(), raise); }
-    out = { key, situation, raise, call, default: spec.default ?? 'fold', note: spec.note, good: sets(spec.good), ok, neighbours: spec.neighbours !== false };
+    out = { key, situation, raise, call, default: spec.default ?? 'fold', note: spec.note, good: sets(spec.good), ok, neighbours: spec.neighbours !== false, vsRaise };
   }
   cache.set(key, out);
   return out;
@@ -126,8 +128,22 @@ export function playAnswer(chart: PlayChart, hc: HandClass): PlayAnswer {
       if (good.includes(a) || ok.includes(a)) continue;
       if (Math.abs(ladder.indexOf(a) - ladder.indexOf(action)) === 1 && ns.includes(a) && !(freeCheck && a === 'fold')) ok.push(a);
     }
+    // Facing one raise, a folding hand next to hands that play may call or re-raise as a close call
+    // (spec WP7): at the edge, solvers mix calls and re-raises – e.g. KTs next to KJs/ATs, KQo next to AQo.
+    if (chart.vsRaise && action === 'fold' && ns.some((a) => a !== 'fold')) {
+      for (const a of ['call', 'raise'] as PreAction[]) if (!good.includes(a) && !ok.includes(a)) ok.push(a);
+    }
   }
   return { action, good, ok };
+}
+
+/**
+ * Is a hand at the chart's edge for an action? Calling (or limping) counts when the hand or a comparable
+ * neighbour plays at all; raising only when the hand or a neighbour raises; `foldNeighbour` when a neighbour folds.
+ */
+export function chartEdge(chart: Chart, hc: HandClass): { call: boolean; raise: boolean; foldNeighbour: boolean } {
+  const acts = [chartAction(chart, hc), ...comparableNeighbours(hc).map((h) => chartAction(chart, h))];
+  return { call: acts.some((a) => a !== 'fold'), raise: acts.includes('raise'), foldNeighbour: acts.slice(1).includes('fold') };
 }
 
 /** Share of all 1,326 starting hands a chart plays (call or raise), or only raises. */

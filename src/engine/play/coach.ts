@@ -11,7 +11,8 @@
  * Simplifications are stated in the text the student sees: a call is worked out one card at a
  * time plus a stated rule for later bets (free river, a bet when you hit); bets, raises and
  * all-in calls count every card to the river as if nobody bets again; worths are "rough".
- * A choice is a mistake only when it loses at least closeCall() against the best one (spec WP3).
+ * A choice is a mistake only when it loses at least closeCall() against the best one (spec WP3);
+ * before the flop a cheap off-chart choice is a close call too (spec WP7, cheapClose).
  */
 import { type Card, type HandClass, classOf, describeClass, remainingDeck, showCard } from '../cards';
 import { evaluate, CATEGORY_NAME, Category } from '../evaluator';
@@ -24,7 +25,7 @@ import { type Combo, type Kind, classify, combosOf, drawInfo, hasOwnHand, topSha
 import { type Range, live, makeup, rangeOf } from './range';
 import { legalActions, potTotal } from './table';
 import { preflopWhy } from './preflopWhy';
-import { getPlayChart, playAnswer, playChartKey } from './playCharts';
+import { chartEdge, getPlayChart, playAnswer, playChartKey } from './playCharts';
 import { type CoachCard, chips } from './coachCard';
 import { type MathResult, pctOf, productLine, signed, sumLine, tens, timesIn10 } from './cardMath';
 import { type BetRow, type CallerClass, type CardBase, type RaiseInfo, bbPriceMath, betCheckCard, checkWorth, rowWorth, betSizeCard, callerMix, drawCard, foldMath, handChoiceCard, madeCard, preflopSizeCard, raiseSizeCard, rankPlural, showHole } from './coachCards';
@@ -75,9 +76,10 @@ const pc = (x: number) => `${Math.round(x * 100)}%`;
 const r1 = (x: number) => Math.round(x * 10) / 10;
 /**
  * Close call vs mistake (spec WP3): a choice is a mistake only when it loses at least this much against
- * the best choice – 1 big blind or 10% of the pot before the decision, whichever is more.
+ * the best choice – 3 big blinds or 10% of the pot before the decision, whichever is more (WP3; raised
+ * from 1 big blind on 2026-11-28 because the coach's own estimates aren't accurate to a couple of chips).
  */
-export const closeCall = (bb: number, potBefore: number) => Math.max(bb, 0.1 * potBefore);
+export const closeCall = (bb: number, potBefore: number) => Math.max(3 * bb, 0.1 * potBefore);
 
 /**
  * Who calls a bet or raise: every set of callers, each player deciding on their own (fold `f[i]`,
@@ -403,7 +405,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   read.push({ brief: `${POS_NAME[pos]} – ${behind.length ? `${behind.length} to act after you` : 'nobody acts after you'}.`, text: `${ord[0]} **Seat:** ${POS_NAME[pos]}. ${behind.length ? `${behind.length} player${behind.length > 1 ? 's' : ''} still to act after you` : 'Nobody acts after you'}; ${lastToAct}.` });
   const story = ctx.raises === 0
     ? (ctx.limpers ? `${ctx.limpers} player${ctx.limpers > 1 ? 's' : ''} just called the big blind (limped).` : pos === 'BB' ? 'Nobody raised – you can check for free.' : 'Everyone before you folded.')
-    : `${ctx.raises === 1 ? 'Someone raised' : 'There\'s been a re-raise'} – it's ${chips(ctx.currentBet)} to play.`;
+    : `${ctx.raises === 1 ? 'Someone raised' : 'Someone re-raised'} to ${chips(ctx.currentBet)}.`;
   read.push({ brief: story, text: `${ord[1]} **So far:** ${story}` });
   read.push({ brief: `${cap(describeClass(hc))} – better than ${Math.max(1, Math.round((1 - topShare(hc)) * 100))}% of hands.`, text: `${ord[2]} **Your hand:** ${describeClass(hc)} – better than about ${Math.max(1, Math.round((1 - topShare(hc)) * 100))}% of starting hands.` });
   if (legal.toCall > 0 && ctx.raises > 0) {
@@ -417,7 +419,25 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   if (action === 'raise' && legal.canBetOrRaise) think.push({ text: `**Size:** ${sizeRule}` });
 
   const callLabel = legal.toCall === 0 ? 'Check' : `Call ${chips(legal.toCall)}`;
-  const vOf = (a: PreAction): Verdict => (good.includes(a) ? 'good' : close.includes(a) ? 'ok' : 'mistake');
+  // A cheap off-chart choice is a close call, not a mistake (spec WP7).
+  // - Playing a folding hand: against folding you can't lose more than you put in, so 1 big blind or less
+  //   never pauses the hand, nor up to 3 big blinds when the hand sits at the chart's edge.
+  // - Against a better play the loss can exceed the price (limping or folding aces), so: folding a hand the
+  //   chart only calls (up to 3 big blinds); folding or limping a non-premium hand for 1 big blind; calling
+  //   instead of raising with the weakest raising hands, or raising instead of calling next to raising hands
+  //   (up to 3 big blinds). Folding when you can check never counts.
+  const edge = playChart && ['open', 'limpers', 'raise'].includes(playChart.situation) ? chartEdge(playChart, hc) : null;
+  const cheapClose = (a: PreAction, to?: number): boolean => {
+    if (!edge || a === action) return false;
+    // Premium hands (the top 5%) lose real value when limped or folded, however cheap.
+    const notPremium = topShare(hc) >= 0.05;
+    if (a === 'fold') return legal.toCall > 0 && ((action === 'call' && legal.toCall <= 3 * bb) || (legal.toCall <= bb && (edge.foldNeighbour || notPremium)));
+    const stake = a === 'call' ? legal.toCall : (to ?? stdTo) - hero.streetIn;
+    if (stake > 3 * bb) return false;
+    if (action === 'fold') return stake <= bb || (a === 'raise' ? edge.raise : edge.call);
+    return a === 'call' ? edge.foldNeighbour || (stake <= bb && notPremium) : edge.raise;
+  };
+  const vOf = (a: PreAction, to?: number): Verdict => (good.includes(a) ? 'good' : close.includes(a) || cheapClose(a, to) ? 'ok' : 'mistake');
   const options: CoachOption[] = [];
   if (legal.toCall > 0) options.push({ id: 'fold', label: 'Fold', verdict: vOf('fold'), why: '' });
   options.push({ id: legal.toCall > 0 ? 'call' : 'check', label: callLabel, verdict: vOf('call'), why: '' });
@@ -427,7 +447,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
   const bestLine = action === 'raise' ? `Raise to ${chips(stdTo)}` : action === 'call' ? callLabel : legal.toCall === 0 ? 'Check' : 'Fold';
 
   const handTxt = showHole(hero.hole);
-  const sitText = `${POS_NAME[pos]} · ${ctx.raises === 0 ? (ctx.limpers ? `${ctx.limpers} limper${ctx.limpers > 1 ? 's' : ''}` : legal.toCall === 0 ? 'nobody raised' : 'first to act') : `${chips(ctx.currentBet)} to play`} · blinds ${chips(s.blinds.sb)}/${chips(bb)}`;
+  const sitText = `${POS_NAME[pos]} · ${ctx.raises === 0 ? (ctx.limpers ? `${ctx.limpers} limper${ctx.limpers > 1 ? 's' : ''}` : legal.toCall === 0 ? 'nobody raised' : 'first to act') : `facing a ${ctx.raises === 1 ? 'raise' : 're-raise'} to ${chips(ctx.currentBet)}`} · blinds ${chips(s.blinds.sb)}/${chips(bb)}`;
   const spotOf = (did: string) => `${handTxt} ${pos}, ${ctx.raises === 0 ? (ctx.limpers ? `${ctx.limpers} limper${ctx.limpers > 1 ? 's' : ''}` : legal.toCall === 0 ? 'nobody raised' : 'first in') : `facing ${chips(ctx.currentBet)}`}, ${did}`;
 
   return {
@@ -435,7 +455,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
     grade: (a) => {
       const id = a.kind === 'bet' ? 'raise' : a.kind;
       const pa: PreAction = id === 'raise' ? 'raise' : id === 'call' || id === 'check' ? 'call' : 'fold';
-      let verdict = vOf(pa);
+      let verdict = vOf(pa, pa === 'raise' ? a.to : undefined);
       if (pa === 'fold' && legal.toCall === 0) verdict = 'mistake';
       if (pa === 'call' && legal.toCall === 0 && action === 'fold') verdict = 'good';
       // The size only matters when raising was right: if the right play was to check, call or fold,
@@ -926,6 +946,9 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
     if (betBetter && !river && (!ownHand || row.allFold < row.bluffNeed)) return { why: `Bet as a semi-bluff: they fold about ${pc(row.allFold)} of the time, and when called you still win about ${pc(row.eqIfCalled)} by the river – together that beats checking. Checking is fine too.`, visual: bluffBars(row) };
     if (betBetter) return { why: `Bet as a bluff: ${chips(row.bet)} needs them all to fold ${pc(row.bluffNeed)} of the time; they fold about ${pc(row.allFold)}. Checking is fine too.`, visual: bluffBars(row) };
     if (eqAll >= 0.45) return { why: `Check: you win a fair share at showdown (${pc(eqAll)}), but a bet mostly gets called by better hands and folds out worse ones.` };
+    // A draw: the bet is a semi-bluff, so say so rather than calling it a bluff.
+    const draw = river ? '' : drawInfo(hero.hole, s.board).name;
+    if (!ownHand && draw) return { why: `Check: with a ${draw} a bet is a semi-bluff, but ${chips(row.bet)} needs folds plus your draw: they fold only about ${pc(row.allFold)}, and when called you win about ${pc(row.eqIfCalled)} by the river. Together that's worth less than checking.`, visual: bluffBars(row) };
     return { why: `Check: a bluff needs more folds than you'll get – ${chips(row.bet)} needs ${pc(row.bluffNeed)}, they fold about ${pc(row.allFold)}.`, visual: bluffBars(row) };
   };
 

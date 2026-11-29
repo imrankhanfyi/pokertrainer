@@ -4,9 +4,9 @@ Source: the user's phone test of the coach-cards build (2026-11-27) plus a three
 
 ## Contents
 1. Decisions (line 11)
-2. Work packages (line 20; WP1 23, WP2 28, WP3 34, WP4 41, WP5 53, WP6 67)
-3. Acceptance probes – committed before implementation (line 76)
-4. Roadmap – deliberately NOT in this round (line 99)
+2. Work packages (line 21; WP1 24, WP2 29, WP3 35, WP4 42, WP5 54, WP6 68, WP7 77)
+3. Acceptance probes – committed before implementation (line 86)
+4. Roadmap – deliberately NOT in this round (line 109)
 
 ## 1. Decisions
 - **Graduation:** target 2,000 → **1,500** cookies; the trade stays automatic (1,000 cookies → $200) when the lobby opens. Add a **progress bar in the lobby only** (not at the table) showing cookies toward 1,500 while the Kitchen Table is locked.
@@ -16,6 +16,7 @@ Source: the user's phone test of the coach-cards build (2026-11-27) plus a three
 - The `home6` charts in `src/data/ranges/index.ts` are read by the bots (`bots.ts:123,152,156,171`) and by the drills. **Do not edit them.** The coach gets its own Play-only chart layer.
 - All 7 remaining screen points (§2 WP5) are in scope. Screen point "two pot numbers" was retracted: 20 is the pot before the call and 7/27 = 26% is consistent.
 - The user's 80%-verdict probe (docs/play-spec.md) is deferred until after these fixes.
+- **2026-11-28 follow-up (WP7, user's second phone test):** small preflop calls were punished like big ones. The user set the line at **3 big blinds or 10% of the pot, whichever is bigger**, for "losing on average"; cheap off-chart plays still count as close calls (tallied, no pause) so the charts are still taught (Claude's recommendation, user said "whatever you recommend").
 
 ## 2. Work packages
 Red-team IDs (A1…, B1…) refer to the findings list kept in the session scratchpad; each item below restates what's needed.
@@ -72,6 +73,15 @@ Rule: every number shown on a card must be reproducible from the arithmetic the 
 5. Duplicated text: the "Right play" box must not repeat the rule paragraph verbatim; the "Where X sits on the chart" heading must show the chart (or be renamed).
 6. Jargon: replace "'Win' looks one card ahead…" with plain wording ("your chance to be ahead after the next card").
 7. Space: while the coach sheet is open, hero's cards and the board stay visible (sticky mini-summary in the sheet header or a shorter felt).
+
+### WP7 – The price matters (2026-11-28; coach.ts `cheapClose`, playCharts.ts `chartEdge`, tests/coach-small-stakes.test.ts)
+Cause: preflop verdicts were chart squares only (price never entered; WP3 had kept preflop on neighbour logic), and the postflop floor was 1 big blind.
+- Postflop: `closeCall` = max(3 bb, 10% of the pot before the decision).
+- Preflop, a choice the chart doesn't play is a close call when it is cheap: playing a folding hand for ≤1 bb (or ≤3 bb at the chart's edge – the hand or a comparable neighbour plays; raises need a raising neighbour); folding a hand the chart only calls for ≤3 bb; folding or limping a non-premium hand (outside the top 5%) for ≤1 bb; calling instead of raising with the weakest raising hands, or raising instead of calling next to raising hands (≤3 bb). Folding when you can check, limping/folding premiums, and anything over 3 bb keep the old rules.
+- Facing one raise, a folding hand next to hands that play may call or re-raise as a close call (KTs next to KJs/ATs).
+- SB vs HJ raise chart: AQo added to the re-raises (it was folding).
+- Text: "facing a raise to 8" (was "8 to play"); the "check" reason names a draw ("with a … draw a bet is a semi-bluff, but…") instead of calling it a bluff.
+- Probe (1,500 simulated hands, hero = level-2 bot, Cookie Jar opponents, seed 20261128), pass rule committed before the run: no preflop pause at ≤1 bb except premiums; the screenshot spots become close calls; free-check folds, premium limps/folds, >10 bb spots and big river calls stay mistakes. Result: pauses 284 → 134; preflop pauses at ≤1 bb 77 → 0, at (1,3] bb 22 → 20, (3,10] 24 → 23; postflop pauses with >10 bb at stake 21 → 20. Passed.
 
 ## 3. Acceptance probes (committed before implementation)
 Run through `analyse()`/`grade()` with tests/playHelpers.ts. Each becomes a test in tests/.

@@ -227,9 +227,10 @@ describe('targeted fixes', () => {
     checkCard(g.card!);
   });
 
-  it('WP3: the close-call threshold is 1 big blind or 10% of the pot, whichever is more', () => {
-    expect(closeCall(2, 6)).toBe(2);
-    expect(closeCall(2, 49)).toBeCloseTo(4.9, 9);
-    expect(closeCall(10000, 50000)).toBe(10000);
+  it('WP3/WP7: the close-call threshold is 3 big blinds or 10% of the pot, whichever is more', () => {
+    expect(closeCall(2, 6)).toBe(6);
+    expect(closeCall(2, 49)).toBe(6);
+    expect(closeCall(2, 90)).toBeCloseTo(9, 9);
+    expect(closeCall(10000, 50000)).toBe(30000);
   });
 });

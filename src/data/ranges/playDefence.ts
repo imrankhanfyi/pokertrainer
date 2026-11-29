@@ -138,7 +138,7 @@ export const PLAY_VS_RAISE: Record<DefSeat, Partial<Record<OpenerSeat, PlayRange
   },
   SB: {
     UTG: { raise: 'QQ+, AK, AQs', call: '99-JJ', note: 'Out of position for the whole hand: mostly re-raise or fold.' },
-    HJ: { raise: 'JJ+, AK, AQs, AJs, KQs, A5s', call: '88-TT', note: 'Out of position for the whole hand: mostly re-raise or fold.' },
+    HJ: { raise: 'JJ+, AK, AQs, AJs, KQs, A5s, AQo', call: '88-TT', note: 'Out of position for the whole hand: mostly re-raise or fold.' },
     CO: { raise: '99+, ATs+, KJs+, QJs, JTs, AJo+, KQo, A5s-A4s', call: '55-88, KTs, QTs, T9s', note: 'Out of position for the whole hand: mostly re-raise or fold.' },
     BTN: { raise: '88+, A9s+, KTs+, QTs+, JTs, ATo+, KJo+, A5s-A4s', call: '55-77, T9s, 98s', note: 'Out of position for the whole hand: mostly re-raise or fold.' },
   },

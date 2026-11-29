@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29 – Coach: the price matters (small calls are close calls)
+From the user's second phone test: limping for 2 cookies was graded like calling 50. Cause: preflop verdicts were chart squares only, and the after-the-flop floor was 1 big blind. Spec: `docs/coach-fixes-spec.md` WP7.
+- **The line is 3 big blinds or 10% of the pot** (user's choice), after the flop and as the cap for cheap preflop forgiveness.
+- **Preflop:** a cheap off-chart choice is a close call (tallied, no pause): playing a folding hand for ≤1 bb, or ≤3 bb at the chart's edge; folding a hand the chart only calls for ≤3 bb; folding or limping a non-premium hand for 1 bb. Premiums, folding a free check, and anything over 3 bb are still mistakes.
+- **Chart edge:** facing a raise, hands next to playing hands may call or re-raise (KTs, KQo); the small blind re-raises AQo against a hijack open.
+- **Text:** "facing a raise to 8" instead of "8 to play"; the "check" reason names your draw instead of calling the bet a bluff.
+- Probe, 1,500 simulated hands: pauses 284 → 134; preflop pauses at ≤1 bb 77 → 0; pauses with >10 bb at stake 21 → 20. Tests 311 → 321 (`tests/coach-small-stakes.test.ts`; two tests that expected cheap mistakes were moved to expensive spots).
+
 ## 2026-11-28 – Coach fixes: fewer false mistakes, sounder maths, calling-station bots, cookie ladder
 From the user's phone test of the coach cards (over-cautious coach, confusing screens, no visible way to graduate from cookies) plus a three-agent red team (preflop, postflop maths, bots). Spec, acceptance probes and roadmap: `docs/coach-fixes-spec.md`.
 - **Graduation:** target 2,000 → 1,500 cookies; a lobby progress bar shows how close you are. The trade (1,000 🍪 → $200) stays automatic.

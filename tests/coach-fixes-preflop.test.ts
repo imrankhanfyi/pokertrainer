@@ -199,7 +199,8 @@ describe('WP4 items beyond the probes', () => {
   });
 
   it('the coach card shows the Play chart it graded with', () => {
-    const s = play(4, 'Ad 8c', [[1, F], [2, F], [3, F], [4, R(6)], [5, F]]);
+    // AQo re-raises against a button open; folding it is a real mistake (A8o is only a call, and folding a call for 2 big blinds is now a close call).
+    const s = play(4, 'Ad Qc', [[1, F], [2, F], [3, F], [4, R(6)], [5, F]]);
     const card = analyse(s, SK).grade(F).card!;
     const chart = card.sections.find((x) => x.visual?.kind === 'chart')!.visual as { kind: 'chart'; chart: { play?: string } };
     expect(chart.chart.play).toBe('raise/BB/BTN/c0');
