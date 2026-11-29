@@ -32,9 +32,9 @@ export function seatTag(hand: HandState, seat: number): string {
 /**
  * The live table, top to bottom: the five bots in a row (name, seat, chips, what each has in front of it),
  * then the felt with the board and pot. You sit below it (see Play.tsx). With `onSkip` the whole
- * table is a button (tap to skip ahead).
+ * table is a button: tap to skip ahead, or at the end of a hand to deal the next one (`skipLabel`).
  */
-export function PlayTable({ hand, onSkip, hint }: { hand: HandState; onSkip?: () => void; hint?: string }) {
+export function PlayTable({ hand, onSkip, skipLabel, hint }: { hand: HandState; onSkip?: () => void; skipLabel?: string; hint?: string }) {
   const over = hand.toAct === null;
   const shown = new Set(hand.result?.shown.map((x) => x.seat) ?? []);
   const pot = potTotal(hand);
@@ -65,7 +65,7 @@ export function PlayTable({ hand, onSkip, hint }: { hand: HandState; onSkip?: ()
           <div className="pt-hint">{hint ?? ' '}</div>
         </div>
       </div>
-      {onSkip && <button className="pt-skip" onClick={onSkip} aria-label="Skip ahead to the next card" />}
+      {onSkip && <button className="pt-skip" onClick={onSkip} aria-label={skipLabel ?? 'Skip ahead to the next card'} />}
     </div>
   );
 }

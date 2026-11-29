@@ -122,6 +122,17 @@ function TableView({ table }: { table: TableData }) {
   const mistakes = t.decisions.filter((d) => d.grade.card);
   useEffect(() => { if (!held) setFlagStage('flag'); }, [held]);
   useEffect(() => { setReview(null); }, [hand?.handNo]);
+  // At the end of a hand, tapping the table deals the next one (same as "Next hand"). It arms after a
+  // short pause, so a tap that was skipping the bots' thinking doesn't also skip past the result.
+  const canTapDeal = !!hand && t.finished && !held && !t.busted && !t.leaveAfter;
+  const [tapReady, setTapReady] = useState(false);
+  useEffect(() => {
+    setTapReady(false);
+    if (!canTapDeal) return;
+    const id = setTimeout(() => setTapReady(true), 700);
+    return () => clearTimeout(id);
+  }, [canTapDeal, hand?.handNo]);
+  const tapDeal = canTapDeal && tapReady && review === null;
 
   const provider = state.settings.provider;
   const model = provider === 'gemini' ? state.settings.geminiModel : state.settings.model;
@@ -132,7 +143,7 @@ function TableView({ table }: { table: TableData }) {
   };
 
   const hero = hand?.players[0];
-  const hint = !hand ? undefined : held ? 'Hand paused' : t.finished || t.legal ? undefined : `${hand.players[hand.toAct!]?.name} is thinking…${t.canSkip ? ' tap to skip' : ''}`;
+  const hint = !hand ? undefined : held ? 'Hand paused' : tapDeal ? 'Tap for the next hand' : t.finished || t.legal ? undefined : `${hand.players[hand.toAct!]?.name} is thinking…${t.canSkip ? ' tap to skip' : ''}`;
 
   return (
     <div className="screen no-tabs pm-screen">
@@ -143,7 +154,7 @@ function TableView({ table }: { table: TableData }) {
           {midHand ? (t.leaveAfter ? 'Leaving after hand' : 'Leave after hand') : 'Leave'}
         </button>
       </div>
-      {hand && <PlayTable hand={hand} onSkip={t.canSkip ? t.skip : undefined} hint={hint} />}
+      {hand && <PlayTable hand={hand} onSkip={t.canSkip ? t.skip : tapDeal ? t.deal : undefined} skipLabel={tapDeal ? 'Deal again (tap the table)' : undefined} hint={hint} />}
       {hero && hand && (
         <div className="pm-me">
           <div className="pm-me-cards">{hero.hole.map((c) => <PlayingCard key={c} card={c} size="lg" />)}</div>

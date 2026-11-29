@@ -4,9 +4,9 @@ Source: the user's phone test of the coach-cards build (2026-11-27) plus a three
 
 ## Contents
 1. Decisions (line 11)
-2. Work packages (line 21; WP1 24, WP2 29, WP3 35, WP4 42, WP5 54, WP6 68, WP7 77)
-3. Acceptance probes – committed before implementation (line 86)
-4. Roadmap – deliberately NOT in this round (line 109)
+2. Work packages (line 21; WP1 24, WP2 29, WP3 35, WP4 42, WP5 54, WP6 68, WP7 77, WP8 86)
+3. Acceptance probes – committed before implementation (line 95)
+4. Roadmap – deliberately NOT in this round (line 118)
 
 ## 1. Decisions
 - **Graduation:** target 2,000 → **1,500** cookies; the trade stays automatic (1,000 cookies → $200) when the lobby opens. Add a **progress bar in the lobby only** (not at the table) showing cookies toward 1,500 while the Kitchen Table is locked.
@@ -83,6 +83,15 @@ Cause: preflop verdicts were chart squares only (price never entered; WP3 had ke
 - Text: "facing a raise to 8" (was "8 to play"); the "check" reason names a draw ("with a … draw a bet is a semi-bluff, but…") instead of calling it a bluff.
 - Probe (1,500 simulated hands, hero = level-2 bot, Cookie Jar opponents, seed 20261128), pass rule committed before the run: no preflop pause at ≤1 bb except premiums; the screenshot spots become close calls; free-check folds, premium limps/folds, >10 bb spots and big river calls stay mistakes. Result: pauses 284 → 134; preflop pauses at ≤1 bb 77 → 0, at (1,3] bb 22 → 20, (3,10] 24 → 23; postflop pauses with >10 bb at stake 21 → 20. Passed.
 
+### WP8 – Several players at once, size rule, reading wording, tap to deal (2026-11-29; equity.ts `runShares`/`jointOf`, coach.ts, coachCards.ts, Play.tsx, tests/coach-multiway.test.ts)
+User's third phone test: "too cautious with 2–3 players left", "why a big re-raise?", "how does the coach know their hands?", plus tap the table for the next hand.
+- Calibration probe first (2,000 hands each at Kitchen Table and Cookie Jar, hero = level-2 bot, seed 20261129; the coach's estimate vs the bots' REAL cards, which only the probe sees). Rules set before the run: the range read counts as honest if within ±4 points of real; the multiway maths needs fixing if it is ≥3 points low with 2+ players. Result: the range read is honest (facing a bet within 2.1 points everywhere; folds the coach backed won 9% of the time). The multiway maths was low (product of single chances: −2.2 to −3.2 points with two opponents, −3.6 to −5.5 with three or more).
+- Fix: Bet/Check and "your chance when called" use the joint chance – per runout, the product of your shares against each player, averaged (`jointOf`); runouts no combo fits are skipped. Re-run (rule: within 1 point): −0.2 to +0.5 everywhere except three or more players checked to you, +1.1 at both levels (likely card clashes between opponents, ignored). Verdicts changed: 8 of 1,040 postflop decisions. The facing-a-bet path already multiplied per next card, so it was nearly unbiased and is unchanged.
+- Bet/Check card: multiway "Why" shows each single chance and the joint one in words (no "a × b" line, since it isn't a product any more).
+- Preflop size: a mistake only under half or over double the standard (was outside 0.65–1.9); in between is a close call. A small re-raise now explains the raiser's price to call (e.g. 19% at 12 vs 36% at 30) and that ace-king wins 65% / 48% / 39% against 1 / 2 / 3 random hands (measured, 60,000 deals each).
+- "What X likely has": the caption says the coach can't see the cards, and "Why" explains the read (every hand starts in, each action keeps hands in proportion to how often they'd do it).
+- Tap the table at the end of a hand to deal the next one (same as "Next hand"; not when busted or leaving). It arms 0.7 s after the hand ends, so a tap skipping the bots can't skip the result. Layout check: 6 of 6 runs.
+
 ## 3. Acceptance probes (committed before implementation)
 Run through `analyse()`/`grade()` with tests/playHelpers.ts. Each becomes a test in tests/.
 | # | Spot | Required |
@@ -110,4 +119,5 @@ Bots (WP2), measured by a simulation of ≥5,000 hands:
 - Realistic bots at every level: bluff on later streets, defend vs 3-bets (today 74–84% fold vs CO/BTN opens), fold strong hands on scary boards, react to position and stack depth; make the ladder tougher at the top (today level 7 over-folds: 65% to flop bets vs 49% at level 0).
 - A 10 bb bot open is exactly AA/KK today (bots.ts:158,261) – goes away with realistic sizing.
 - Coach's read of bot calling ranges runs ~3 points too strong (likely card removal).
+- How bots react to the size of a re-raise (today the size card uses the standard-size rule; the card says so).
 - Out-of-position check realisation (evCheck = eqAll·pot) – inferred, needs a probe first.

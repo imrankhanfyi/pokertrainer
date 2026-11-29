@@ -96,6 +96,7 @@ async function tableOverlaps(page) {
 }
 let tableHeight = 0;
 let riverChecked = 0;
+let tapDeals = 0;
 let totalSkips = 0;
 const smallReport = new Map();
 
@@ -291,6 +292,19 @@ for (const scheme of ['light', 'dark']) {
         await page.locator('.pm-logd summary').click();
         await noScroll('result with log');
         await shot('result');
+        // Tapping the table deals the next hand, but only after a short pause (so a skip tap can't run past the result).
+        const tapDeal = page.getByRole('button', { name: 'Deal again (tap the table)' });
+        if (await tapDeal.count()) { failures++; console.log(`✗ ${tag}/play: table tap armed the moment the hand ended`); }
+        await tapDeal.waitFor({ timeout: 3000 }).catch(() => {});
+        const handNo = async () => (await page.locator('.pm-top-title .tiny').innerText()).match(/hand (\d+)/)?.[1];
+        const before = await handNo();
+        if (!(await tapDeal.count())) { if (await nextHand.isVisible()) { failures++; console.log(`✗ ${tag}/play: no tap-the-table to deal after the hand ended`); } }
+        else {
+          await tapDeal.click();
+          await page.waitForTimeout(400);
+          if ((await handNo()) === before || (await nextHand.isVisible())) { failures++; console.log(`✗ ${tag}/play: tapping the table didn't deal the next hand`); }
+          else tapDeals++;
+        }
       }
       // Skip ✕ on a second flag, then keep playing (checking/calling) until a hand ends on a full board.
       if (await nextHand.isVisible()) await nextHand.click();
@@ -366,6 +380,7 @@ await new Promise((r) => server.httpServer.close(r));
 console.log(`\nUndersized tap targets (<44px), excluding chart cells, inline glossary words and row-wrapped switches:`);
 console.log(smallReport.size ? [...smallReport.values()].map((s) => '  ' + s).join('\n') : '  none');
 console.log(`Play skip-ahead taps that advanced: ${totalSkips}`);
+console.log(`Tap-the-table deals: ${tapDeals} of 6 runs`);
 console.log(`Play table height at 375px: ${tableHeight}px; hands checked with a full 5-card board: ${riverChecked} of 6 runs`);
 console.log(failures ? `\n${failures} layout failure(s)` : '\n✓ No horizontal overflow at 375/393/430px in light and dark; drill → feedback → Explain more works; Play: table never scrolls, flag pauses the hand, card + ask, skip, play blind review');
 process.exit(failures ? 1 : 0);

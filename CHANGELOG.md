@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-29 – Coach: several players at once, gentler size rule, how it reads hands; tap to deal
+From the user's third phone test. Spec: `docs/coach-fixes-spec.md` WP8.
+- **Calibration probe** (2,000 hands each at Kitchen Table and Cookie Jar, coach vs the bots' real cards): the coach's read of their hands is honest (facing a bet within ~2 points; backed folds won 9%). But Bet/Check multiplied your chances against each player, 2–5 points low with 2+ players.
+- **Joint chance:** Bet/Check and "your chance when called" now use your chance against everyone at once (`equity.ts` `jointOf`). Now within 0.5 points, except +1.1 with three or more players checked to you. Changed 8 of 1,040 postflop verdicts.
+- **Preflop size:** a mistake only under half or over double the standard (else a close call). A small re-raise explains the raiser's price to call and why strong hands want fewer opponents.
+- **"What X likely has"** says the coach can't see the cards and explains how it reads them.
+- **Tap the table** at the end of a hand to deal the next one (arms after 0.7 s). Layout check now tests it.
+- Tests 321 → 327 (`tests/coach-multiway.test.ts`). Layout check passed (WebKit; removed afterwards).
+
 ## 2026-11-29 – Coach: the price matters (small calls are close calls)
 From the user's second phone test: limping for 2 cookies was graded like calling 50. Cause: preflop verdicts were chart squares only, and the after-the-flop floor was 1 big blind. Spec: `docs/coach-fixes-spec.md` WP7.
 - **The line is 3 big blinds or 10% of the pot** (user's choice), after the flop and as the cap for cheap preflop forgiveness.
