@@ -518,9 +518,10 @@ export function madeCard(b: CardBase, x: MadeInput): CoachCard {
       heading: `What ${x.who} likely has`,
       visual: { kind: 'ladder', rows: gs.map((g) => ({ label: g.label, pct: g.share, show: `${g.share}%` })) },
       caption: x.others
-        ? `From how ${x.who} has bet. Against all of it you win about ${pctOf(vsOne.printed)}${when}; with ${x.others.names} still in too, about **${pctOf(have.printed)}**.`
-        : `From how ${x.who} has bet. Against all of it you win about **${pctOf(have.printed)}**${when}.`,
+        ? `The coach can't see ${x.who}'s cards: it works out which hands would bet like that. Against all of them you win about ${pctOf(vsOne.printed)}${when}; with ${x.others.names} still in too, about **${pctOf(have.printed)}**.`
+        : `The coach can't see ${x.who}'s cards: it works out which hands would bet like that. Against all of them you win about **${pctOf(have.printed)}**${when}.`,
       why: [
+        p(`**How the coach reads ${x.who}:** it knows how players at this table play, but never sees their cards. It starts with every hand ${x.who} could hold. After each of ${x.who}'s actions, it keeps each hand in proportion to how often ${x.who} would have done that with it. Hands that nearly always bet like this (strong ones) keep their full weight; hands that usually check (weak pairs, nothing) shrink. What's left is the picture above.`),
         { kind: 'table', head: ['They have', 'share', 'you win'], rows: used.map((g) => [g.label, `${g.share}%`, `${g.eqPct}%`]), num: [1, 2], shares: [1] },
         p('Your overall chance is the average, weighted by how often you meet each:'),
         math(vsOne),
@@ -560,6 +561,8 @@ export interface BetRow {
 export interface BetCheckInput {
   path: MistakePath; names: string[]; pot: number; bestLine: string; reason: string;
   eqVs: number[]; rows: BetRow[]; bestIdx: number;
+  /** Your chance against all of them at once (two or more players): more than the product of `eqVs`. */
+  eqAll?: number;
   /** What you did: 'check', 'fold', or the index in `rows`. */
   mine: 'check' | 'fold' | number;
   valueBet: boolean; bluff: boolean;
@@ -592,17 +595,18 @@ function rowMath(r: BetRow, pot: number) {
 /** The worth a bet row prints on the card (computed from its rounded inputs). */
 export const rowWorth = (r: BetRow, pot: number) => rowMath(r, pot).ev;
 /** The worth "Check" prints on the card. */
-export const checkWorth = (eqVs: number[], pot: number) => checkMath(eqVs, pot).ev;
-function checkMath(eqVs: number[], pot: number) {
+export const checkWorth = (eqVs: number[], pot: number, eqAll?: number) => checkMath(eqVs, pot, eqAll).ev;
+function checkMath(eqVs: number[], pot: number, eqAll?: number) {
   const ep = eqVs.map(p2);
-  const all = ep.length > 1 ? productLine(ep, 2, { label: 'your share at showdown' }) : { line: '', value: num(ep[0]), printed: ep[0] };
+  const printed = ep.length > 1 ? p2(eqAll ?? eqVs.reduce((a, b) => a * b, 1)) : ep[0];
+  const all: MathResult = { line: '', value: num(printed), printed };
   const ev = productLine([all.printed, chips(pot)], 0, { label: 'Check' });
   return { all, ev };
 }
 
 function worthSection(x: BetCheckInput, heading: string): { section: CardSection; rm: ReturnType<typeof rowMath>[]; cm: ReturnType<typeof checkMath> } {
   const rm = x.rows.map((r) => rowMath(r, x.pot));
-  const cm = checkMath(x.eqVs, x.pot);
+  const cm = checkMath(x.eqVs, x.pot, x.eqAll);
   const rows: Extract<CardVisual, { kind: 'worth' }>['rows'] = [];
   if (x.mine === 'fold') rows.push({ label: 'Fold', value: 0, text: '0', mine: true });
   rows.push({ label: 'Check', value: cm.ev.value, text: signed(cm.ev.printed), mine: x.mine === 'check', best: x.bestIdx < 0 });
@@ -617,8 +621,9 @@ function worthSection(x: BetCheckInput, heading: string): { section: CardSection
       why: [
         p(`Rough worth of each choice. **Bet:** (everyone folds) × the pot ${chips(x.pot)}, plus (someone calls) × (you win) × (the pot if called), minus (someone calls) × your bet.${rm.some((m) => m.rs) ? ' If someone raises, you call only when your chance against raising hands pays for it; otherwise you fold and lose your bet.' : ''} **Check:** your share at showdown × the pot.`),
         { kind: 'table', head: ['Choice', 'everyone folds', 'you win', 'worth'], rows: [['Check', '–', pctOf(cm.all.printed), signed(cm.ev.printed)], ...x.rows.map((r, i) => [`Bet ${r.label}`, pctOf(rm[i].all.printed), pctOf(rm[i].e), signed(rm[i].ev.printed)])], num: [1, 2, 3] },
-        math(...(x.eqVs.length > 1 ? [cm.all] : []), cm.ev, ...x.rows.flatMap((_, i) => [x.names.length > 1 && rm[i].all, rm[i].potLine, rm[i].raiseLine, rm[i].ev])),
-        fine(`“Win” is against the hands ${opp} likely hold${x.names.length > 1 ? '' : 's'}, from how they’ve played, counting every card to the river as if nobody bets again.${x.names.length > 1 ? ' When called, it is against the players who call, weighted by how often each set of callers happens.' : ''}`),
+        ...(x.eqVs.length > 1 ? [p(`Against each player alone you win ${x.eqVs.map((e, i) => `${pctOf(p2(e))} (${x.names[i]})`).join(', ')}. Against ${x.eqVs.length === 2 ? 'both' : 'all of them'} at once, about **${pctOf(cm.all.printed)}**. That's more than multiplying those together, because a card that helps you usually beats everyone together.`)] : []),
+        math(cm.ev, ...x.rows.flatMap((_, i) => [x.names.length > 1 && rm[i].all, rm[i].potLine, rm[i].raiseLine, rm[i].ev])),
+        fine(`“Win” is against the hands ${opp} likely hold${x.names.length > 1 ? '' : 's'}, worked out from how they’ve played (the coach never sees their cards), counting every card to the river as if nobody bets again.${x.names.length > 1 ? ' When called, it is against the players who call, weighted by how often each set of callers happens.' : ''}`),
       ],
     },
   };

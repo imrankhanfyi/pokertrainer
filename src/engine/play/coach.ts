@@ -29,7 +29,7 @@ import { chartEdge, getPlayChart, playAnswer, playChartKey } from './playCharts'
 import { type CoachCard, chips } from './coachCard';
 import { type MathResult, pctOf, productLine, signed, sumLine, tens, timesIn10 } from './cardMath';
 import { type BetRow, type CallerClass, type CardBase, type RaiseInfo, bbPriceMath, betCheckCard, checkWorth, rowWorth, betSizeCard, callerMix, drawCard, foldMath, handChoiceCard, madeCard, preflopSizeCard, raiseSizeCard, rankPlural, showHole } from './coachCards';
-import { type RiverEq, eqToRiver, eqVsClasses, fastScore, toIdx } from './equity';
+import { type RiverEq, eqToRiver, eqVsClasses, fastScore, jointOf, runShares, toIdx } from './equity';
 import type { Action, HandState, Street } from './types';
 
 export type Verdict = 'good' | 'ok' | 'mistake';
@@ -86,15 +86,17 @@ export const closeCall = (bb: number, potBefore: number) => Math.max(3 * bb, 0.1
  * call `c[i]`; whatever is left raises). `pot` already holds your chips; a caller adds `callChips[i]`.
  * Returns the chance that somebody calls and nobody raises, your chance when called – against the
  * players who actually call, weighted by the pot each set of callers makes – and the average pot then.
- * Approximation: players decide independently, and your chance against several callers is the
- * product of your chances against each (as for "Check").
+ * Approximation: players decide independently. `eqC` is your chance against each caller alone, or a
+ * function giving your chance against a set of callers (bit i = player i) – the joint chance, which
+ * beats multiplying the single chances (equity.ts `jointOf`). With a plain array the single chances multiply.
  */
-export function whoCalls(pot: number, callChips: number[], f: number[], c: number[], eqC: number[]): { called: number; eqIfCalled: number; potIfCalled: number } {
+export function whoCalls(pot: number, callChips: number[], f: number[], c: number[], eqC: number[] | ((mask: number) => number)): { called: number; eqIfCalled: number; potIfCalled: number } {
   let called = 0, W = 0, Pexp = 0;
   for (let m = 1; m < 1 << f.length; m++) {
     let p = 1, e = 1, P = pot;
-    f.forEach((fk, i) => { if (m & (1 << i)) { p *= c[i]; e *= eqC[i]; P += callChips[i]; } else p *= fk; });
+    f.forEach((fk, i) => { if (m & (1 << i)) { p *= c[i]; if (Array.isArray(eqC)) e *= eqC[i]; P += callChips[i]; } else p *= fk; });
     if (p <= 0) continue;
+    if (!Array.isArray(eqC)) e = eqC(m);
     called += p; W += p * e * P; Pexp += p * P;
   }
   return { called, eqIfCalled: Pexp > 0 ? W / Pexp : 0, potIfCalled: called > 0 ? Pexp / called : pot + callChips.reduce((a, x) => Math.max(a, x), 0) };
@@ -388,11 +390,15 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
       return { verdict: 'good', brief: `${chips(to)} – ${to === stdTo ? 'the standard size' : `close to the standard ${chips(stdTo)}`}.`, text: `${chips(to)} is ${to === stdTo ? 'the standard size' : `fine – close to the usual ${chips(stdTo)}`}. ${sizeRule}${st ? ` Everyone folds ${foldTxt(st)}.` : ''} Use the same size with every hand you raise, so nobody can read your cards from it.` };
     }
     const small = ratio < 0.8;
-    const verdict: Verdict = ratio >= 0.65 && ratio <= 1.9 ? 'ok' : 'mistake';
+    // A size pauses the hand only when it is under half or over double the standard (2026-11-29); in between it's a close call.
+    const verdict: Verdict = ratio >= 0.5 && ratio <= 2 ? 'ok' : 'mistake';
     const dir = sizeDir(to);
     if (small) {
       const need = (t: number) => pctOf(bbPriceMath(t, bb, potTotal(s), hero.streetIn).need.printed);
-      return { verdict, dir, brief: `${chips(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small (standard ${chips(stdTo)}).${st ? ` Everyone folds only ${foldTxt(st)} (${foldTxt(std!)} at ${chips(stdTo)}), so more players call.` : ' It gives them a cheap call.'}`, text: `${chips(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small. ${sizeRule}${st ? ` At ${chips(to)} the big blind only needs ${need(to)} to call (at ${chips(stdTo)}: ${need(stdTo)}), so more players call and you play bigger fields with a hand that wants to thin them out. Everyone folds only ${foldTxt(st)} (vs ${foldTxt(std!)}).` : ' A small re-raise gives them a cheap price to call and see a flop with you.'}` };
+      // Re-raising: the share of the final pot the raiser must win to call your re-raise.
+      const callNeed = (t: number) => { const add = t - ctx.currentBet; return `${Math.round((100 * add) / (potTotal(s) - hero.streetIn + t + add))}%`; };
+      const reraiseWhy = ` At ${chips(to)} the raiser needs to win only ${callNeed(to)} of the time to call (at ${chips(stdTo)}: ${callNeed(stdTo)}), so nearly everyone calls and you play a crowded pot. Strong starting hands win most against one player: ace-king wins about 65% against one random hand, 48% against two and 39% against three. A bigger re-raise makes worse hands fold, or pay a lot to call as underdogs.`;
+      return { verdict, dir, brief: `${chips(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small (standard ${chips(stdTo)}).${st ? ` Everyone folds only ${foldTxt(st)} (${foldTxt(std!)} at ${chips(stdTo)}), so more players call.` : ' It gives them a cheap call.'}`, text: `${chips(to)} is ${verdict === 'ok' ? 'a bit' : 'too'} small. ${sizeRule}${st ? ` At ${chips(to)} the big blind only needs ${need(to)} to call (at ${chips(stdTo)}: ${need(stdTo)}), so more players call and you play bigger fields with a hand that wants to thin them out. Everyone folds only ${foldTxt(st)} (vs ${foldTxt(std!)}).` : reraiseWhy}` };
     }
     const mm = st ? mixAt(to) : null, ms = st ? mixAt(stdTo) : null;
     const callsPer = (x: { all: MathResult }) => `someone calls ${timesIn10(10 - tens(x.all.printed))}`;
@@ -853,7 +859,8 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const req = eqToRiver(hero.hole, s.board, remainingDeck(dead), lists);
   const per = lists.map((list, k) => list.map((x, i) => ({ ...x, eq: req[k].combo[i] })));
   const eqVs = per.map((list) => { let a = 0, t = 0; for (const x of list) { a += x.w * x.eq; t += x.w; } return t ? a / t : 0; });
-  const eqAll = eqVs.reduce((a, b) => a * b, 1);
+  // Against two or more players: the joint chance (all of them at once), not the product of the single chances.
+  const eqAll = per.length > 1 ? jointOf(req.map((q) => runShares(q))) : eqVs[0] ?? 1;
   const T = closeCall(bb, pot);
 
   // Worth of a bet of `bet` chips (rough): everyone folds → win the pot; somebody calls → your share of the
@@ -861,12 +868,15 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const ctxBase = { street: s.street, board: s.board, bb };
   const sizeRow = (frac: number) => {
     const bet = Math.max(Math.min(legal.maxTo, Math.max(legal.minTo, Math.round((pot * frac) / (bb / 2)) * (bb / 2))), legal.minTo);
-    const folds: number[] = [], calls: number[] = [], raises: number[] = [], eqC: number[] = [], eqR: number[] = [];
+    const folds: number[] = [], calls: number[] = [], raises: number[] = [], eqC: number[] = [], eqR: number[] = [], callW: Float64Array[] = [];
     per.forEach((list, k) => {
       let f = 0, c = 0, a = 0, ec = 0, ea = 0, t = 0;
       const ctx = synthCtx({ ...ctxBase, pos: s.pos[oppSeats[k]] }, pot + bet, bet, oppSeats.length, oppSeats[k] === aggr, 1);
-      for (const x of list) {
+      const cw = new Float64Array(list.length);
+      callW.push(cw);
+      for (const [i, x] of list.entries()) {
         const d = policy(ctx, x.c, sk);
+        cw[i] = x.w * d.passive;
         f += x.w * d.fold; c += x.w * d.passive; a += x.w * d.aggressive; ec += x.w * d.passive * x.eq; ea += x.w * d.aggressive * x.eq; t += x.w;
       }
       folds.push(t ? f / t : 1); calls.push(t ? c / t : 0); raises.push(t ? a / t : 0);
@@ -874,7 +884,13 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
     });
     const allFold = folds.reduce((x, y) => x * y, 1);
     // Who calls (nobody raising): your chance when called is against the players who actually call.
-    const wc = whoCalls(pot + bet, folds.map(() => bet), folds, calls, eqC);
+    // Two or more callers: your joint chance against the hands each of them calls with.
+    const callShares = per.length > 1 ? req.map((q, k) => runShares(q, callW[k])) : [];
+    const eqOf = (m: number) => {
+      const ks = per.map((_, k) => k).filter((k) => m & (1 << k));
+      return ks.length === 1 ? eqC[ks[0]] : jointOf(ks.map((k) => callShares[k]));
+    };
+    const wc = whoCalls(pot + bet, folds.map(() => bet), folds, calls, per.length > 1 ? eqOf : eqC);
     const called = wc.called;
     const eqIfCalled = wc.called > 0 ? wc.eqIfCalled : eqAll;
     const potIfCalled = wc.potIfCalled;
@@ -897,7 +913,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   const cardRow = (row: Row, label?: string): BetRow => ({ label: label ?? labelOf(row), bet: row.bet, folds: row.folds, eqIfCalled: row.eqIfCalled, callers: row.callers, potIfCalled: row.potIfCalled, raised: row.raise });
   // The worth the card prints (from its rounded inputs): verdicts never split two choices that print the same worth.
   const shownOf = (row: Row) => rowWorth(cardRow(row), pot).value;
-  const checkShown = checkWorth(eqVs, pot);
+  const checkShown = checkWorth(eqVs, pot, eqAll);
   const half = rows.find((x) => x.frac === 1 / 2) ?? rows[0];
   const evCheck = eqAll * pot;
   const topRow = rows.reduce((a, b) => (b.ev > a.ev ? b : a));
@@ -973,7 +989,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
         const list = rows.map((row) => cardRow(row));
         let mineIdx: 'check' | 'fold' | number = typeof mine === 'string' ? mine : rows.indexOf(mine);
         if (typeof mine !== 'string' && mineIdx === -1) { list.push(cardRow(mine, `${Math.round((mine.bet / pot) * 100)}% pot`)); mineIdx = list.length - 1; }
-        return { path, names: oppSeats.map((seat) => botName(s, seat)), pot, bestLine, reason, eqVs, rows: list, bestIdx: betBetter ? rows.indexOf(bestRow) : -1, mine: mineIdx, valueBet, bluff: betBetter && !valueBet && !protect };
+        return { path, names: oppSeats.map((seat) => botName(s, seat)), pot, bestLine, reason, eqVs, eqAll, rows: list, bestIdx: betBetter ? rows.indexOf(bestRow) : -1, mine: mineIdx, valueBet, bluff: betBetter && !valueBet && !protect };
       };
       if (a.kind === 'check' || a.kind === 'call') {
         const r0 = reasonFor(betBetter ? bestRow : half);

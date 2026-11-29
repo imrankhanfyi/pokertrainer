@@ -172,6 +172,42 @@ export interface RiverEq {
   count: Float64Array;
   /** Per next card (deck order): the range-weighted share you win with that card next, counting every river after it. Empty on the river. */
   card: number[];
+  /** Runouts dealt (1 on the river). */
+  runs: number;
+  /** Result per runout per combo, at [run × combos + combo]: 0 lose, 1 tie, 2 win, 255 the runout uses one of the combo's cards. */
+  res: Uint8Array;
+  /** The combo weights the list came with. */
+  w: Float64Array;
+}
+
+/** Per runout: your weighted share against one player's combos (weights default to the list's own); NaN if none fit the runout. */
+export function runShares(q: RiverEq, w: ArrayLike<number> = q.w): Float64Array {
+  const M = q.w.length, out = new Float64Array(q.runs);
+  for (let r = 0; r < q.runs; r++) {
+    let num = 0, den = 0;
+    for (let i = 0; i < M; i++) { const x = q.res[r * M + i]; if (x === 255 || !w[i]) continue; num += w[i] * x; den += w[i]; }
+    out[r] = den ? num / (2 * den) : NaN; // NaN: every combo clashes with this runout (jointOf skips it)
+  }
+  return out;
+}
+
+/**
+ * Your chance against several players at once: on each runout, the product of your shares against each
+ * of them, averaged over the runouts. Once the board is fixed the players' hands are (nearly) independent,
+ * so this is close to exact; multiplying whole-hand chances instead undercounts, because a card that helps
+ * you usually beats everyone together (calibration probe 2026-11-29: 2–5 points low with 2+ players).
+ */
+export function jointOf(shares: Float64Array[]): number {
+  if (!shares.length) return 1;
+  const R = shares[0].length;
+  let t = 0, n = 0;
+  for (let r = 0; r < R; r++) {
+    let p = 1;
+    for (const sh of shares) p *= sh[r];
+    if (Number.isNaN(p)) continue;
+    t += p; n++;
+  }
+  return n ? t / n : 0;
 }
 
 /**
@@ -192,15 +228,15 @@ export function eqToRiver(hero: Combo, board: readonly Card[], deck: readonly Ca
     const hv = new Int32Array(7); hv[0] = h[0]; hv[1] = h[1]; b.forEach((x, k) => { hv[2 + k] = x; });
     const hs = fastScore(hv, nb);
     return lists.map((list) => {
-      const combo = new Float64Array(list.length), count = new Float64Array(list.length);
+      const combo = new Float64Array(list.length), count = new Float64Array(list.length), res = new Uint8Array(list.length);
       let num = 0, den = 0;
       list.forEach(({ c, w }, i) => {
         const ci = toIdx(c); v[0] = ci[0]; v[1] = ci[1];
         const vs = fastScore(v, nb);
-        combo[i] = hs > vs ? 1 : hs === vs ? 0.5 : 0; count[i] = 1;
+        combo[i] = hs > vs ? 1 : hs === vs ? 0.5 : 0; count[i] = 1; res[i] = combo[i] * 2;
         num += w * combo[i]; den += w;
       });
-      return { eq: den ? num / den : 0, combo, count, card: [] };
+      return { eq: den ? num / den : 0, combo, count, card: [], runs: 1, res, w: Float64Array.from(list, (x) => x.w) };
     });
   }
   // Runouts: [next card position in deck, river card index or -1].
@@ -217,7 +253,8 @@ export function eqToRiver(hero: Combo, board: readonly Card[], deck: readonly Ca
   const hv = new Int32Array(7); hv[0] = h[0]; hv[1] = h[1]; b.forEach((x, k) => { hv[2 + k] = x; });
   for (let k = 0; k < R; k++) { hv[nb] = d[pos[k]]; if (riv[k] >= 0) hv[nb + 1] = riv[k]; hs[k] = fastScore(hv, nb + need); }
   return lists.map((list) => {
-    const combo = new Float64Array(list.length), count = new Float64Array(list.length);
+    const M = list.length;
+    const combo = new Float64Array(M), count = new Float64Array(M), res = new Uint8Array(M * R).fill(255);
     const cn = new Float64Array(N), cd = new Float64Array(N);
     list.forEach(({ c, w }, i) => {
       const ci = toIdx(c); v[0] = ci[0]; v[1] = ci[1];
@@ -227,13 +264,14 @@ export function eqToRiver(hero: Combo, board: readonly Card[], deck: readonly Ca
         if (t === ci[0] || t === ci[1] || r === ci[0] || r === ci[1]) continue;
         v[nb] = t; if (r >= 0) v[nb + 1] = r;
         const vs = fastScore(v, nb + need);
-        const res = hs[k] > vs ? 1 : hs[k] === vs ? 0.5 : 0;
-        num += res; n++;
-        cn[pos[k]] += w * res; cd[pos[k]] += w;
+        const out = hs[k] > vs ? 1 : hs[k] === vs ? 0.5 : 0;
+        res[k * M + i] = out * 2;
+        num += out; n++;
+        cn[pos[k]] += w * out; cd[pos[k]] += w;
       }
       combo[i] = n ? num / n : 0; count[i] = n;
     });
     const card = Array.from(cn, (x, i) => (cd[i] ? x / cd[i] : 0));
-    return { eq: card.reduce((a, x) => a + x, 0) / N, combo, count, card };
+    return { eq: card.reduce((a, x) => a + x, 0) / N, combo, count, card, runs: R, res, w: Float64Array.from(list, (x) => x.w) };
   });
 }
