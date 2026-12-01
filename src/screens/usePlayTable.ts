@@ -7,6 +7,7 @@ import { applyAction, legalActions, nextButton, startHand } from '../engine/play
 import type { Action, HandState, Legal, LoggedAction, Street } from '../engine/play/types';
 import { BUY_IN_BB, LEVELS, buyIn, canSit, bankFor, type Level } from '../engine/play/stakes';
 import { recordDecision, type PlayState } from '../lib/storage';
+import { appendHand, buildHandRecord, closeSession, currentOpenSession, openSession, type SessionMeta } from '../lib/sessions';
 import { useApp } from '../ui/state';
 
 export const BOT_NAMES = ['Ava', 'Ben', 'Cleo', 'Dev', 'Elsa'];
@@ -74,6 +75,8 @@ export function usePlayTable(table: Table) {
 
   const [hand, setHand] = useState<HandState | null>(null);
   const [decisions, setDecisions] = useState<Decision[]>([]);
+  // Mirror of `decisions` so the settle effect always sees the hand's final hero decision.
+  const decisionsRef = useRef<Decision[]>([]);
   const [log, setLog] = useState<string[]>([]);
   const [leaveAfter, setLeaveAfter] = useState(false);
   // A flagged mistake: your action is held (not yet applied) until the flag or card is dismissed.
@@ -91,6 +94,7 @@ export function usePlayTable(table: Table) {
     setHeld(null);
     const stacks = [table.stack, ...botStacks.current.map((x) => (x < 40 * bb ? BUY_IN_BB * bb : x))];
     setDecisions([]);
+    decisionsRef.current = [];
     setLog([]);
     setHand(startHand({ handNo: table.handNo, button: table.button, blinds: { sb: level.sb, bb }, stacks, names: ['You', ...BOT_NAMES], rng: rng.current! }));
   }, [table.stack, table.handNo, table.button, level.sb, bb]);
@@ -111,22 +115,28 @@ export function usePlayTable(table: Table) {
     return () => clearTimeout(t);
   }, [hand, skill, fast]);
 
+  const meta: SessionMeta = useMemo(() => ({ levelId: level.id, levelName: level.name, blinds: { sb: level.sb, bb: level.bb }, unit: level.unit, botSkill: table.level, startStack: buyIn(level) }), [level, table.level]);
+  // A table with no open session (seated before this feature, or the store was cleared) opens one.
+  useEffect(() => { if (!currentOpenSession()) openSession(meta); }, [meta]);
+
   // Hand over: carry the stack, count the hand, move the button.
   useEffect(() => {
     if (!hand || !hand.result || settled.current === hand) return;
     settled.current = hand;
+    appendHand(buildHandRecord(hand, decisionsRef.current), meta);
     botStacks.current = hand.players.slice(1).map((p) => p.stack);
     const stack = hand.players[0].stack;
     update((s) => (s.play.table
       ? { ...s, play: { ...s.play, handsPlayed: s.play.handsPlayed + 1, table: { ...s.play.table, stack, handNo: s.play.table.handNo + 1, button: nextButton(s.play.table.button) } } }
       : s));
-  }, [hand, update]);
+  }, [hand, update, meta]);
 
   const act = useCallback((a: Action) => {
     if (!hand || !analysis) return;
     const grade = analysis.grade(a);
     const hole = hand.players[0].hole;
     const decision: Decision = { analysis, action: a, grade, hand: classOf(hole[0], hole[1]), hole, state: hand };
+    decisionsRef.current = [...decisionsRef.current, decision];
     setDecisions((d) => [...d, decision]);
     update((s) => {
       let p = recordDecision(s.play, grade.leak, grade.verdict);
@@ -151,6 +161,7 @@ export function usePlayTable(table: Table) {
   const avail = bankFor(bank, level);
 
   const leave = useCallback(() => {
+    closeSession();
     update((s) => {
       const t = s.play.table;
       if (!t) return s;

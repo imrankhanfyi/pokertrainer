@@ -121,6 +121,7 @@ Notes (from Google's pricing and models pages, checked 2026-11-02):
 ## 5. Your data
 
 - **Settings → Export backup** downloads a `.json` file with your progress and settings. It does not include API keys. **Import backup** restores one.
+- **Play → Your sessions → Export** saves one sitting's hands (your cards, actions, results and the coach's verdicts) as a `.json` file. Session hands are stored separately and are **not** part of the backup; the newest 650 hands are kept.
 - Play mode's bankroll, table stack and leak tallies are part of the same progress and backup. A hand in progress isn't saved: if the app reloads mid-hand, you get your stack from the start of that hand back.
 - **Reset progress** wipes stats and lesson progress. Your keys stay until you remove them.
 - On iPhone, the home-screen app and a Safari tab keep **separate** progress. When the app is open in a browser tab, Progress and Settings show a reminder. To move progress between them, export a backup in one and import it in the other. Deleting the home-screen icon can delete its progress too, so export a backup first.

@@ -25,6 +25,7 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
 | v2 UI pieces: working steps, order oval, chart after a miss | `src/ui/Working.tsx`, `src/ui/OrderOval.tsx`, `src/ui/ChartAfterMiss.tsx` |
 | Play mode: table rules, bots, ranges, coach, stakes ladder (design + decisions: `docs/play-spec.md`; coach fixes: `docs/coach-fixes-spec.md`) | `src/engine/play/*.ts` |
 | Play mode screen and game loop | `src/screens/Play.tsx`, `src/ui/PlayTable.tsx` |
+| Session log: one sitting's hands, export, cap (spec `docs/session-review-spec.md`) | `src/lib/sessions.ts`, wired in `src/screens/usePlayTable.ts` and the Play lobby |
 | Layout check | `scripts/layout-check.mjs` |
 
 ## Rules that aren't obvious from the code
@@ -39,7 +40,12 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
   - `npm test`, `npm run build`, then `npm run layout` (WebKit, iPhone SE/15/Pro Max, light and dark).
   - The layout check needs the Playwright WebKit browser: `npx playwright install webkit`, ~300 MB. The user's disk is tight, so delete `~/Library/Caches/ms-playwright` and `layout-shots/` afterwards.
 
-## Where to pick up (as of 2026-11-21)
+## Where to pick up (as of 2026-12-01)
+0a. **Session review (spec `docs/session-review-spec.md`).** Phase 1 shipped 2026-12-01: hands are saved, with Export in the Play lobby. Next:
+   - The user plays 2–3 sessions in the home-screen app and sends the exports.
+   - Claude reviews them by hand and applies the spec's decision rule (top-3 cost-ranked leaks right for ≥2 of 3) before Phase 2 is specced.
+   - A stats-only review from the user's backup is also on offer.
+   - Retire this item when Phase 2 ships.
 0. **Play mode is live** (merged and deployed 2026-11-21). The user is trying it and will send more feedback.
    - They still have to apply their probe rule from `docs/play-spec.md`: about 80% of the coach's verdicts must look right to them.
    - Open items from the review are listed in that doc.
@@ -48,7 +54,7 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
    - **The price matters (2026-11-29, WP7 in the same spec):** cheap preflop choices are close calls; the close-call line is 3 bb or 10% of the pot.
    - **Several players at once (2026-11-29, WP8):** Bet/Check uses the joint chance (`equity.ts` `jointOf`), preflop size pauses only under half / over double the standard, tap the table to deal.
    - **Coach fixes deployed (2026-11-28)** after the user's phone feedback + red team: close-call thresholds, opener-aware Play charts, postflop maths, calling-station low-level bots, 1,500-cookie graduation with a lobby bar, screen fixes. Spec, acceptance probes and **roadmap (realistic bots at every level — agreed for later)**: `docs/coach-fixes-spec.md`. Waiting on the user's phone test and the owed 80% verdict check, now on this build.
-   - **On or after 2026-12-11, ask the user about the Hermes link.** Rule agreed 2026-11-27: if they've copied the question log out twice, or wished Hermes had seen it, build the sync to their server (over Tailscale) and a weekly Telegram summary. Otherwise drop it. Remove this line once it's decided.
+   - **On or after 2026-12-11, ask the user about the Hermes link.** Rule agreed 2026-11-27: if they've copied the question log out twice, or wished Hermes had seen it, build the sync to their server (over Tailscale) and a weekly Telegram summary. If built, it carries session files (`docs/session-review-spec.md` decision 10). Otherwise drop it. Remove this line once it's decided.
 1. **Possible follow-ups from v2** (spec `docs/v2-spec.md`, history in `CHANGELOG.md`; on 2026-11-16 the user confirmed the number pad and the pot-odds teaching on iPhone):
    - Count a near miss on a typed answer as a close call (e.g. 48% when about 44% is expected). Today `gradeAnswer` only returns right or mistake for typed answers.
    - Add the chip and bar pictures to full-hand steps that face a bet.

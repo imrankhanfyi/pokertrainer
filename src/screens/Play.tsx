@@ -15,6 +15,8 @@ import { WorkingVisualView } from '../ui/Working';
 import type { WorkingStep } from '../engine/scenarios/types';
 import { LeaksList } from './PlayLeaks';
 import { type Decision, usePlayTable } from './usePlayTable';
+import { type SessionLog, closeSession, exportSessionJson, loadSessions, openSession, sessionFileName } from '../lib/sessions';
+import { shareJson } from '../lib/shareFile';
 
 export function Play() {
   const { state } = useApp();
@@ -36,7 +38,17 @@ function Lobby() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const sit = (l: Level) => update((s) => {
+  // The lobby means no table: close any session left open (for example the table was dropped on load).
+  const [sessions, setSessions] = useState<SessionLog[]>(() => loadSessions());
+  useEffect(() => { closeSession(); setSessions(loadSessions()); }, []);
+
+  const sit = (l: Level) => {
+    if (!play.table && canSit({ cookies: play.cookies, dollars: play.dollars }, l)) {
+      openSession({ levelId: l.id, levelName: l.name, blinds: { sb: l.sb, bb: l.bb }, unit: l.unit, botSkill: l.id, startStack: buyIn(l) });
+    }
+    seat(l);
+  };
+  const seat = (l: Level) => update((s) => {
     const bank = { cookies: s.play.cookies, dollars: s.play.dollars };
     if (s.play.table || !canSit(bank, l)) return s;
     const cost = buyIn(l);
@@ -89,8 +101,33 @@ function Lobby() {
       </div>
       <h2>Your leaks</h2>
       <LeaksList play={play} />
+      <SessionList sessions={sessions} />
       {events.length > 0 && <Toast text={events[0]} onDone={() => setEvents((e) => e.slice(1))} />}
     </div>
+  );
+}
+
+function SessionList({ sessions }: { sessions: SessionLog[] }) {
+  if (!sessions.length) return null;
+  const doExport = async (s: SessionLog) => {
+    const json = exportSessionJson(s.id);
+    if (json) await shareJson(sessionFileName(s), json, 'Hold’em Coach session');
+  };
+  return (
+    <>
+      <h2>Your sessions</h2>
+      <div className="stack">
+        {[...sessions].reverse().map((s) => (
+          <div key={s.id} className="tile">
+            <div className="tile-body">
+              <div className="tile-title">{new Date(s.startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · {s.levelName}</div>
+              <div className="tile-sub">{s.summary.hands} {s.summary.hands === 1 ? 'hand' : 'hands'} · {s.summary.net > 0 ? '+' : s.summary.net < 0 ? '−' : ''}{money(Math.abs(s.summary.net), s.unit)}</div>
+            </div>
+            <button className="btn small ghost" onClick={() => doExport(s)} aria-label={`Export session from ${s.levelName}`}>Export</button>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

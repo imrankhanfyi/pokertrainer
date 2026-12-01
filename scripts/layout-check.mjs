@@ -214,7 +214,7 @@ for (const scheme of ['light', 'dark']) {
     };
     let skips = 0;
     await page.goto(base + '#/play');
-    await page.getByRole('button', { name: /Cookie Jar/ }).click();
+    await page.getByRole('button', { name: /^Cookie Jar/ }).click();
     if (!(await toHeroTurn())) { failures++; console.log(`✗ ${tag}/play: never reached the hero's turn`); }
     else {
       await page.waitForTimeout(300);
@@ -340,8 +340,17 @@ for (const scheme of ['light', 'dark']) {
       await shot('before-leave');
       const lobby = page.getByRole('button', { name: 'Back to lobby' });
       if (await lobby.isVisible()) await lobby.click(); else await page.getByRole('button', { name: 'Leave', exact: true }).click();
+      // Session log: leaving closes the session; its hands were saved and it's listed in the lobby with Export.
+      const sess = await page.evaluate(() => JSON.parse(localStorage.getItem('holdem-coach:sessions:v1') || '[]'));
+      const last = sess[sess.length - 1];
+      if (!last || last.endedAt === null || last.hands.length < 1 || last.summary.hands !== last.hands.length || sess.some((s) => s.endedAt === null)) {
+        failures++; console.log(`✗ ${tag}/play sessions: not saved and closed (${sess.length} sessions, last ${last ? `${last.hands.length} hands, ended ${last.endedAt}` : 'none'})`);
+      }
+      await page.getByRole('heading', { name: 'Your sessions' }).scrollIntoViewIfNeeded();
+      if (!(await page.getByRole('button', { name: /^Export session from/ }).first().isVisible())) { failures++; console.log(`✗ ${tag}/play sessions: no Export button in the lobby`); }
+      await shot('lobby-sessions');
       await page.getByRole('checkbox', { name: 'Play blind' }).check();
-      await page.getByRole('button', { name: /Cookie Jar/ }).click();
+      await page.getByRole('button', { name: /^Cookie Jar/ }).click();
       if (!(await toHeroTurn())) { failures++; console.log(`✗ ${tag}/play blind: never reached the hero's turn`); }
       else {
         await noScroll('blind hero turn');
