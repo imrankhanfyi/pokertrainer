@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 – Play: save every hand; export a session (session review, phase 1)
+First step towards a coach that reviews a whole session instead of one hand at a time. Decisions and the test between phases: `docs/session-review-spec.md`.
+- **Sessions:** sitting down at a table opens one and leaving closes it. Each hand is saved as it ends (`src/lib/sessions.ts`, localStorage key `holdem-coach:sessions:v1`), so a session survives a reload. Busting and rebuying, or topping up, stays in the same session.
+- **What a hand saves:** your cards, the board, every action, starting stacks, the net per seat, and each of your decisions (the expert line, verdict, leak, card path, and option worths where the coach computes them).
+- **Bots' cards are never saved** unless they were shown at the end of the hand. The deck and the seed are never saved either. Tested over 150 hands.
+- **Cap:** 650 stored hands, about 1.4 MB at a measured 2.2 KB per hand. The oldest hands go first, and a session keeps its summary after its hands are dropped.
+- **Lobby:** "Your sessions" lists each session with an **Export** button. Export shares the backup's share sheet (`src/lib/shareFile.ts`). Sessions are **not** in Export backup.
+- Tests 327 → 336 (`tests/sessions.test.ts`). The layout check now also leaves a table and checks that the session was saved, closed and listed. Passed (WebKit; removed afterwards).
+
 ## 2026-11-29 – Coach: several players at once, gentler size rule, how it reads hands; tap to deal
 From the user's third phone test. Spec: `docs/coach-fixes-spec.md` WP8.
 - **Calibration probe** (2,000 hands each at Kitchen Table and Cookie Jar, coach vs the bots' real cards): the coach's read of their hands is honest (facing a bet within ~2 points; backed folds won 9%). But Bet/Check multiplied your chances against each player, 2–5 points low with 2+ players.

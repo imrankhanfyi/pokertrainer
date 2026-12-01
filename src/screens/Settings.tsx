@@ -6,6 +6,7 @@ import { DEFAULT_GEMINI_MODEL, DEFAULT_MODEL, defaultState, exportBackup, getApi
 import { PlayBlindToggle } from './Play';
 import { Cards, FormatPicker, Segmented, Toast, TopBar } from '../ui/components';
 import { back, useApp } from '../ui/state';
+import { shareJson } from '../lib/shareFile';
 
 export function Settings() {
   const { state, update, replace } = useApp();
@@ -53,22 +54,7 @@ export function Settings() {
   const doExport = async () => {
     const name = `holdem-coach-backup-${new Date().toISOString().slice(0, 10)}.json`;
     const json = exportBackup(state);
-    // iPhone home-screen apps can't reliably "download" a file; use the share sheet
-    // (Save to Files, AirDrop, Mail…) where available, and a normal download elsewhere.
-    try {
-      const file = new File([json], name, { type: 'application/json' });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'Hold’em Coach backup' });
-        return;
-      }
-    } catch (e) {
-      if ((e as Error)?.name === 'AbortError') return; // user closed the share sheet
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    await shareJson(name, json, 'Hold’em Coach backup');
   };
 
   const doImport = async (f: File) => {
