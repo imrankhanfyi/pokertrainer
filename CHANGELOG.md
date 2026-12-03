@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-02 – Play: position cue (seat name plus your place in the order); session review test passed
+**Session review, the test between phases:** passed. The user sent three Cookie Jar exports, and Claude reviewed them by hand. For both sessions with 20+ hands the user agreed with the top 3 leaks, so Phase 2 uses this cost ranking. The privacy checks on the exports passed. Findings that Phase 2 must handle (no chip value for decisions facing a bet; `worth` always rises with bet size, so cost is measured against `bestLine`): `docs/session-review-spec.md` under "Result".
+
+**Position cue:** the user couldn't tell how their seat should change their play, and the screen didn't show what changes. Spec: `docs/position-cue-spec.md`.
+- **Table:** every seat shows its code plus its place in the order on the current street, out of the players still in, e.g. "CO · 3/6". Your line reads "You · Cutoff · 3/6". The number is fixed at the start of each street; folded seats show the code only, and all-in seats show "all in".
+- **Coach cards:** every card has a "Your seat" line. It gives the facts (how many act after you, and where you act after the flop) and one sentence on what the seat meant for this decision. For example, a raise before you matters more than your seat; checking when last to act ends the betting. **No verdict changes**: the coach's postflop maths still ignores position.
+- **AI facts:** `my_order` added next to `my_position`.
+- **Code:** a new pure module `src/engine/play/seatOrder.ts`, which derives who was in at the start of the street from the action log. A `seat` field was added to `CardBase` and `CoachCard`, and `CoachCardView` renders it.
+- Tests 336 → 344 (`tests/seat-order.test.ts`). Layout check passed (WebKit; removed afterwards).
+
 ## 2026-12-01 – Play: save every hand; export a session (session review, phase 1)
 First step towards a coach that reviews a whole session instead of one hand at a time. Decisions and the test between phases: `docs/session-review-spec.md`.
 - **Sessions:** sitting down at a table opens one and leaving closes it. Each hand is saved as it ends (`src/lib/sessions.ts`, localStorage key `holdem-coach:sessions:v1`), so a session survives a reload. Busting and rebuying, or topping up, stays in the same session.

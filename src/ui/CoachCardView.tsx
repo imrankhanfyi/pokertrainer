@@ -187,6 +187,9 @@ function Body({ card, stripShown }: { card: CoachCard; stripShown?: boolean }) {
         {!stripShown && card.sit.board.length > 0 && <>Board <span className="cc-sit-cards">{card.sit.board.map((c) => <MiniCard key={c} card={c} />)}</span></>}
         <span>{card.sit.text}</span>
       </div>
+      {card.seat && (
+        <p className="cc-seat"><b>Your seat:</b> {card.seat.facts}{card.seat.meaning ? ` ${card.seat.meaning}` : ''}</p>
+      )}
       {card.sections.map((s, i) => (
         <section key={i} className="cc-section">
           <h3>{s.heading}</h3>

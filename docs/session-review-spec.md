@@ -54,5 +54,15 @@ The user plays 2–3 sessions and sends the exported files. Claude writes each r
 - If the answer is yes for at least 2 of 3 sessions, Phase 2 uses that ranking.
 - Otherwise, the cost measure is reworked before Phase 2 is built.
 
+**Result (2026-12-02): passed.** The user sent three exports, all from Cookie Jar on 2026-12-01: qb2l (37 hands), prqz (69 hands) and c5f2 (7 hands, under 20, so it got a list of mistakes and no ranking). For both ranked sessions they said yes to the top 3, so Phase 2 uses this ranking:
+- **Unit:** the decision's `leak` key. Only `mistake` verdicts are ranked; `ok` decisions are listed as close calls.
+- **Cost:** when checked to after the flop, it's `worth(bestLine) − worth(chosen)`. Measure against the coach's `bestLine`, never the highest `worth`, because `worth` always rises with bet size even though the coach recommends ⅔ pot. Everywhere else, the proxy is the chips put in at that decision, and the net of those hands is shown next to it.
+- The privacy checks on the exports passed: no keys for deck, seed, state or analysis; no cards beyond the hero's, the board's and `shown`; no `shown` seat that had folded.
+
+Findings that Phase 2 must handle:
+- **No chip value when facing a bet:** none of the 41 `facing-bet` decisions has a `worth`, so postflop calls also need a chip value, not only preflop decisions.
+- **A doubtful coach line:** in prqz hand 8, the coach rated raising with A-K high on 2-3-T-7 "good" and calling a "mistake".
+- **Bust and re-sit makes a new session:** busting, then Back to lobby, then sitting down again starts a new session (qb2l → c5f2, 23 s apart). That matches decision 1. Nobody has asked to change it.
+
 ## Phase 2 – the in-app review (spec after the test)
 This covers the "Review session" button, the cost ranking, the AI explanation, past reviews and comparison with earlier sessions. It also needs a chip value for preflop decisions, which the coach doesn't compute today: preflop grading is chart-based (`coach.ts` around lines 430–445).

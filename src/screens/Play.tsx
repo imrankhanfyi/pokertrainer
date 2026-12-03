@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { aiQuestion } from '../engine/play/coach';
 import { chips } from '../engine/play/coachCard';
-import { POS_NAME } from '../data/positions';
+import { seatLongLabel } from '../engine/play/seatOrder';
 import { DOLLAR_STAKE, GRADUATE_AT, GRADUATE_COOKIES, LEVELS, buyIn, canSit, money, settle, type Level } from '../engine/play/stakes';
 import { potTotal } from '../engine/play/table';
 import type { Action, HandState, Legal } from '../engine/play/types';
@@ -196,7 +196,7 @@ function TableView({ table }: { table: TableData }) {
         <div className="pm-me">
           <div className="pm-me-cards">{hero.hole.map((c) => <PlayingCard key={c} card={c} size="lg" />)}</div>
           <div className="pm-me-info">
-            <b>You · {POS_NAME[hand.pos[0]]}{hand.button === 0 ? ' · dealer' : ''}</b>
+            <b>You · {seatLongLabel(hand, 0)}{hand.button === 0 ? ' · dealer' : ''}</b>
             <span>Stack {chips(hero.stack)}</span>
             {seatTag(hand, 0) && <span className="pm-me-tag">{seatTag(hand, 0)}</span>}
           </div>

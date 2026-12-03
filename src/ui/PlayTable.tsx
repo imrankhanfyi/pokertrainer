@@ -1,5 +1,6 @@
 import { type Card, RANK_NAMES, SUIT_NAME, SUIT_SYMBOL, rankOf, suitOf } from '../engine/cards';
 import { chips } from '../engine/play/coachCard';
+import { seatLabel } from '../engine/play/seatOrder';
 import { potTotal } from '../engine/play/table';
 import type { HandState } from '../engine/play/types';
 import { actionTag } from '../screens/usePlayTable';
@@ -49,7 +50,7 @@ export function PlayTable({ hand, onSkip, skipLabel, hint }: { hand: HandState; 
             <div key={p.seat} className={cls} aria-hidden="true">
               {hand.button === p.seat && <span className="pt-dealer">D</span>}
               <div className="pt-name"><b>{p.name}</b></div>
-              <div className="pt-pos">{hand.pos[p.seat]}</div>
+              <div className="pt-pos">{seatLabel(hand, p.seat)}</div>
               <div className="pt-stack">{chips(p.stack)}</div>
               {shown.has(p.seat)
                 ? <div className="pt-hole"><MiniCard card={p.hole[0]} /><MiniCard card={p.hole[1]} /></div>

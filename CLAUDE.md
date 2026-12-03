@@ -42,9 +42,9 @@ User-facing setup, deploy and content-editing docs are in `README.md`. This file
 
 ## Where to pick up (as of 2026-12-01)
 0a. **Session review (spec `docs/session-review-spec.md`).** Phase 1 shipped 2026-12-01: hands are saved, with Export in the Play lobby. Next:
-   - The user plays 2–3 sessions in the home-screen app and sends the exports.
-   - Claude reviews them by hand and applies the spec's decision rule (top-3 cost-ranked leaks right for ≥2 of 3) before Phase 2 is specced.
-   - A stats-only review from the user's backup is also on offer.
+   - The test passed on 2026-12-02. The cost measure and the findings Phase 2 must handle are in the spec under "Result".
+   - Next: spec Phase 2.
+0b. **Position cue (spec `docs/position-cue-spec.md`, agreed 2026-12-02):** puts the seat name plus an order number ("Cutoff · 3/6") on the table, and a "Your seat" line on every coach card. Not built yet. Retire this item when it ships.
    - Retire this item when Phase 2 ships.
 0. **Play mode is live** (merged and deployed 2026-11-21). The user is trying it and will send more feedback.
    - They still have to apply their probe rule from `docs/play-spec.md`: about 80% of the coach's verdicts must look right to them.
