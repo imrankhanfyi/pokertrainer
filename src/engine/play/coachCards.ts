@@ -31,10 +31,11 @@ function callChip(path: MistakePath, hand: string): string {
 }
 
 /** What every card shares: the hand, the board and the log line. */
-export interface CardBase { hole: Card[]; board: Card[]; sitText: string; spot: string; /** Chips in the pot when the decision was made (for the sheet's header). */ pot?: number }
+export interface CardBase { hole: Card[]; board: Card[]; sitText: string; spot: string; /** Chips in the pot when the decision was made (for the sheet's header). */ pot?: number;
+  /** The "Your seat" line (position cue). */ seat?: { facts: string; meaning?: string } }
 
 function card(template: CardTemplate, leak: Leak, path: MistakePath, b: CardBase, x: { flag: CoachCard['flag']; title: string; sections: CardSection[]; right: string; note?: string; chip?: string }): CoachCard {
-  return { template, leak, path, flag: x.flag, chip: x.chip ?? TEMPLATE_CHIP[template], title: x.title, sit: { hole: b.hole, board: b.board, text: b.sitText, pot: b.pot }, sections: x.sections, right: x.right, note: x.note, spot: b.spot };
+  return { template, leak, path, flag: x.flag, chip: x.chip ?? TEMPLATE_CHIP[template], title: x.title, sit: { hole: b.hole, board: b.board, text: b.sitText, pot: b.pot }, seat: b.seat, sections: x.sections, right: x.right, note: x.note, spot: b.spot };
 }
 
 const math = (...rs: (MathResult | undefined | false)[]): WhyBlock => ({ kind: 'math', lines: rs.filter((r): r is MathResult => !!r && !!r.line).map((r) => r.line) });

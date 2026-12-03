@@ -28,6 +28,7 @@ import { preflopWhy } from './preflopWhy';
 import { chartEdge, getPlayChart, playAnswer, playChartKey } from './playCharts';
 import { type CoachCard, chips } from './coachCard';
 import { type MathResult, pctOf, productLine, signed, sumLine, tens, timesIn10 } from './cardMath';
+import { myOrderFact, seatCue } from './seatOrder';
 import { type BetRow, type CallerClass, type CardBase, type RaiseInfo, bbPriceMath, betCheckCard, checkWorth, rowWorth, betSizeCard, callerMix, drawCard, foldMath, handChoiceCard, madeCard, preflopSizeCard, raiseSizeCard, rankPlural, showHole } from './coachCards';
 import { type RiverEq, eqToRiver, eqVsClasses, fastScore, jointOf, runShares, toIdx } from './equity';
 import type { Action, HandState, Street } from './types';
@@ -474,7 +475,7 @@ function preflop(s: HandState, sk: BotSkill): Analysis {
         : verdict === 'good' ? `Good – you ${did}.` : verdict === 'ok' ? `Close call – you ${did}; ${bestLine.toLowerCase()} is slightly better.` : `Mistake – you ${did}; an expert would ${bestLine.toLowerCase()}.`;
       const g: Grade = { verdict, headline, why: ruleText.replace(/\*\*/g, ''), leak: 'preflop-hand', size };
       // ---- the mistake card
-      const base: CardBase = { hole: hero.hole, board: [], sitText, pot: potTotal(s), spot: spotOf(did) };
+      const base: CardBase = { hole: hero.hole, board: [], sitText, pot: potTotal(s), spot: spotOf(did), seat: seatCue(s, HERO, { kind: 'preflop', raised: ctx.raises > 0 }) };
       let main: CoachCard | undefined, sizeCard: CoachCard | undefined;
       if (verdict === 'mistake') {
         const what = pa === 'fold' ? (legal.toCall === 0 ? 'folded-free-check' : 'folded-playable') : action === 'fold' ? 'played-fold-hand' : 'played-wrong-way';
@@ -757,7 +758,7 @@ function facingBet(s: HandState, sk: BotSkill): Analysis {
       const headline = sizeBad ? `Mistake – you ${did}; about ${chips(3 * s.currentBet)} (3× their bet) is the normal size.`
         : verdict === 'good' ? `Good – you ${did}.` : verdict === 'ok' ? `Fine – you ${did}.` : `Mistake – you ${did}; an expert would ${bestLine.toLowerCase()}.`;
       const g: Grade = { verdict, headline, why: reason.replace(/\*\*/g, ''), leak, size: size && { ...size, brief: size.text }, visual: needHave };
-      const base: CardBase = { hole: hero.hole, board: s.board, sitText, pot: potRaw, spot: `${showHole(hero.hole)} on ${boardTxt}, ${betTxt}; you ${did}` };
+      const base: CardBase = { hole: hero.hole, board: s.board, sitText, pot: potRaw, seat: seatCue(s, HERO, { kind: 'facing-bet' }), spot: `${showHole(hero.hole)} on ${boardTxt}, ${betTxt}; you ${did}` };
       let main: CoachCard | undefined, sizeCard: CoachCard | undefined;
       if (verdict === 'mistake') {
         const price = { C, pot, finalPot, capped: capped > 0 ? capped : undefined };
@@ -984,7 +985,7 @@ function checkedTo(s: HandState, sk: BotSkill): Analysis {
   return {
     kind: 'checked-to', street: s.street, title: `${cap(s.street)} – ${firstToAct ? 'first to act' : 'checked to you'}`, read, think, options, bestLine,
     grade: (a) => {
-      const base = (did: string): CardBase => ({ hole: hero.hole, board: s.board, pot, sitText: `${cap(s.street)} · pot ${chips(pot)} · ${firstToAct ? 'first to act' : 'checked to you'} · blinds ${chips(s.blinds.sb)}/${chips(bb)}`, spot: `${showHole(hero.hole)} on ${showHole(s.board)}, pot ${chips(pot)}, ${firstToAct ? 'first to act' : 'checked to you'}; you ${did}` });
+      const base = (did: string): CardBase => ({ hole: hero.hole, board: s.board, pot, seat: seatCue(s, HERO, { kind: 'checked-to', firstToAct }), sitText: `${cap(s.street)} · pot ${chips(pot)} · ${firstToAct ? 'first to act' : 'checked to you'} · blinds ${chips(s.blinds.sb)}/${chips(bb)}`, spot: `${showHole(hero.hole)} on ${showHole(s.board)}, pot ${chips(pot)}, ${firstToAct ? 'first to act' : 'checked to you'}; you ${did}` });
       const input = (path: CoachCard['path'], mine: 'check' | 'fold' | Row, reason: string) => {
         const list = rows.map((row) => cardRow(row));
         let mineIdx: 'check' | 'fold' | number = typeof mine === 'string' ? mine : rows.indexOf(mine);
@@ -1043,6 +1044,7 @@ export function aiQuestion(an: Analysis, s: HandState, action: Action, g: Grade)
     blinds: `${chips(s.blinds.sb)}/${chips(bb)} (small blind/big blind, in chips)`,
     my_stack: chips(hero.stack),
     my_position: POS_NAME[s.pos[HERO]],
+    my_order: myOrderFact(s, HERO),
     my_cards: `${showCard(hero.hole[0])} ${showCard(hero.hole[1])}`,
     board: s.board.map(showCard).join(' ') || 'none yet (preflop)',
     street: s.street,
